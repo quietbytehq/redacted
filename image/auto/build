@@ -1,0 +1,5 @@
+#!/bin/sh
+# Stream the build output and keep it in build.log, without losing lb's exit status.
+set -e
+{ lb build noauto "${@}" 2>&1; echo $? > build.status; } | tee build.log
+exit "$(cat build.status)"

@@ -1,0 +1,77 @@
+name: build-iso
+
+# Builds the Redacted live ISO. Runs on demand (Actions tab -> Run workflow)
+# and on version tags. A tag creates a DRAFT release: nothing is published
+# until a maintainer publishes it by hand.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-iso
+  cancel-in-progress: false
+
+jobs:
+  iso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Stage app and pinned libraries (hash-checked)
+        run: sh image/stage.sh
+
+      - name: Build ISO in Debian trixie
+        run: |
+          docker pull debian:trixie
+          echo "build container: $(docker image inspect --format '{{index .RepoDigests 0}}' debian:trixie)"
+          docker run --rm --privileged -v "$PWD:/work" -w /work/image debian:trixie sh -euc '
+            sh preflight.sh
+            apt-get install -y -qq live-build >/dev/null
+            echo "live-build $(dpkg-query -W -f "\${Version}" live-build)"
+            lb config
+            lb build
+          '
+
+      - name: Name, checksum and list contents
+        run: |
+          set -eu
+          ver="${GITHUB_REF_NAME#v}"
+          [ "$GITHUB_REF_TYPE" = tag ] || ver="0.1.0-dev.${GITHUB_SHA::7}"
+          mkdir -p out
+          sudo mv image/redacted-amd64.hybrid.iso "out/redacted-${ver}-amd64.iso"
+          sudo cp image/chroot.packages.live "out/redacted-${ver}-packages.txt" 2>/dev/null || true
+          sudo chown -R "$(id -u)" out
+          (cd out && sha256sum ./* > SHA256SUMS && cat SHA256SUMS)
+          ls -lh out
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: redacted-iso
+          path: out/
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Build log on failure
+        if: failure()
+        run: sudo tail -n 200 image/build.log 2>/dev/null || true
+
+  draft-release:
+    if: github.ref_type == 'tag'
+    needs: iso
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: redacted-iso
+          path: out
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          draft: true
+          files: out/*

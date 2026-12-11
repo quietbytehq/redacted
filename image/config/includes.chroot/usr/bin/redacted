@@ -1,0 +1,9 @@
+#!/usr/bin/python3 -I
+"""Redacted launcher on the live system: uses only the bundled code and libraries."""
+import sys
+
+sys.path[:0] = ["/usr/lib/redacted/src", "/usr/lib/redacted/vendor"]
+
+from redacted.cli import main  # noqa: E402
+
+raise SystemExit(main())

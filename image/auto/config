@@ -1,0 +1,31 @@
+#!/bin/sh
+# live-build configuration for the Redacted ISO (Debian 13 trixie, amd64).
+set -e
+
+# Kernel command line for every boot entry. Each option is part of the write guard:
+#   toram                  copy the image to RAM, so the boot medium can be removed
+#   noswap nopersistence   never activate swap or look for persistence partitions
+#   md_mod.start_ro=1      md RAID arrays start read-only
+#   systemd.gpt_auto=0     no automatic mounting of GPT partitions (also in initramfs)
+# No "components": live-config does not run; Redacted configures itself.
+BOOT_OPTIONS="boot=live toram noswap nopersistence md_mod.start_ro=1 systemd.gpt_auto=0 rd.systemd.gpt_auto=0 quiet"
+
+lb config noauto \
+    --mode debian \
+    --distribution trixie \
+    --architectures amd64 \
+    --archive-areas "main contrib non-free-firmware" \
+    --binary-images iso-hybrid \
+    --bootloaders "grub-efi,syslinux" \
+    --uefi-secure-boot enable \
+    --debian-installer none \
+    --memtest none \
+    --apt-recommends false \
+    --firmware-chroot true \
+    --linux-flavours amd64 \
+    --bootappend-live "$BOOT_OPTIONS" \
+    --iso-application "Redacted" \
+    --iso-publisher "Quiet Byte" \
+    --iso-volume "REDACTED" \
+    --image-name redacted \
+    "${@}"

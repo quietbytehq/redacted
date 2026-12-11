@@ -1,0 +1,38 @@
+# Redacted live image packages. Checked against the trixie archive by
+# image/preflight.sh before every build.
+
+# Live system
+live-boot
+systemd-sysv
+python3
+less
+
+# Probing (read-only)
+util-linux
+dmidecode
+lshw
+smartmontools
+pciutils
+usbutils
+python3-hivex
+
+# Read-only access to subject filesystems and volumes
+e2fsprogs
+xfsprogs
+btrfs-progs
+dosfstools
+ntfs-3g
+mdadm
+lvm2
+cryptsetup-bin
+vmfs-tools
+vmfs6-tools
+
+# Full-colour console: a kiosk compositor with one terminal
+cage
+foot
+fonts-jetbrains-mono
+
+# Firmware for common server network cards
+firmware-bnx2
+firmware-bnx2x

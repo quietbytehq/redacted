@@ -36,4 +36,15 @@ activation {
 }
 EOF
 
+# Console: root logs in automatically on tty1 only; the account has no password.
+passwd -l root
+chmod 0755 /usr/bin/redacted /usr/lib/redacted/redacted-console
+
+# Offline by default: nothing may bring up a network interface on its own.
+# (Remote review with a manually chosen address arrives in v0.2.)
+for unit in systemd-networkd.service systemd-networkd.socket systemd-resolved.service \
+            networking.service NetworkManager.service ssh.service wpa_supplicant.service; do
+    systemctl mask "$unit" || true
+done
+
 update-initramfs -u -k all

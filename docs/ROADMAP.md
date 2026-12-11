@@ -8,7 +8,7 @@ Order changed in December 2026: remote review moves ahead of triage, because res
 - [x] Write guard: initramfs, udev and systemd locking; self-test that proves each lock without writing
 - [x] Passive probing: hardware, disks, OS (Windows, ESXi, Proxmox, TrueNAS, FreeBSD, macOS, NAS, Linux), virtual disks
 - [x] Local text interface: splash, start screen, briefing, case file, custody log, breach screen
-- [ ] Live image: Debian live-build config, boot menus with safe kernel options, package list, ISO built by GitHub Actions
+- [~] Live image: Debian live-build config, safe kernel options on every boot entry, package list, kiosk console, ISO built by GitHub Actions (written; first build pending)
 - [ ] QEMU proof: boot the ISO with synthetic subject disks, run a session, fail the build if any disk hash changes
 
 ## v0.2: remote review

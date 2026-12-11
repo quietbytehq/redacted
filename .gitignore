@@ -19,3 +19,16 @@ image/*.log
 
 # test fixtures are generated, never committed
 tests/fixtures/*.img
+
+# staged into the image by image/stage.sh at build time
+image/config/includes.chroot/usr/lib/redacted/src/
+image/config/includes.chroot/usr/lib/redacted/vendor/
+image/config/includes.chroot/usr/share/redacted/
+image/config/binary
+image/config/bootstrap
+image/config/chroot
+image/config/common
+image/config/source
+image/.lock
+image/local/
+image/build.status
