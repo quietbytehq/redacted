@@ -4,7 +4,7 @@
 
 Boot a compromised machine from Redacted and it never writes to the machine's own disks. It identifies what the machine is, mounts everything read-only, collects evidence onto a separate evidence drive, and lets investigators review it locally or over an isolated network. It works with any operating system: Windows, Linux, VMware ESXi, Proxmox, TrueNAS/FreeBSD, macOS and NAS appliances.
 
-> **Status:** v0.1 in development. No ISO to download yet. See [docs/PLAN-v0.1.md](docs/PLAN-v0.1.md).
+> **Status:** v0.1 in development. No ISO to download yet. See [docs/PLAN-v0.1.md](docs/PLAN-v0.1.md) and the [investigation workflow](docs/WORKFLOW.md).
 
 ## Try the interface (demo data, touches no disks)
 
