@@ -52,13 +52,23 @@ EOF
 
 # Console: root logs in automatically on tty1 only; the account has no password.
 passwd -l root
-chmod 0755 /usr/bin/redacted /usr/lib/redacted/redacted-console
+chmod 0755 /usr/bin/redacted /usr/lib/redacted/redacted-console /usr/lib/redacted/proof-session
+systemctl enable redacted-proof.service   # does nothing unless booted with redacted.autorun=proof
 
 # Offline by default: nothing may bring up a network interface on its own.
 # (Remote review with a manually chosen address arrives in v0.2.)
+# live-boot writes an "auto/dhcp every interface" file and ifupdown's per-interface
+# ifup@ service (started by udev) would act on it: mask all of it, and empty the file.
 for unit in systemd-networkd.service systemd-networkd.socket systemd-resolved.service \
-            networking.service NetworkManager.service ssh.service wpa_supplicant.service; do
+            networking.service ifup@.service ifupdown-pre.service ifupdown-wait-online.service \
+            NetworkManager.service ssh.service wpa_supplicant.service \
+            apt-daily.timer apt-daily-upgrade.timer; do
     systemctl mask "$unit" || true
+done
+mkdir -p /etc/network
+printf '# Redacted: no network configuration. Interfaces stay down (v0.1 is offline).\nauto lo\niface lo inet loopback\n' > /etc/network/interfaces
+for unit in ifup@.service networking.service apt-daily.timer; do
+    [ "$(readlink "/etc/systemd/system/$unit")" = /dev/null ] || { echo "not masked: $unit" >&2; exit 1; }
 done
 
 update-initramfs -u -k all

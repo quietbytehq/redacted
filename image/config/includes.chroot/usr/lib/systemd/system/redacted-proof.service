@@ -1,0 +1,16 @@
+[Unit]
+Description=Redacted unattended proof session (boot option redacted.autorun=proof)
+ConditionKernelCommandLine=redacted.autorun=proof
+Requires=redacted-writeguard.service
+After=redacted-writeguard.service local-fs.target systemd-udevd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/redacted/proof-session
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/console
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target

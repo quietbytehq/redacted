@@ -70,6 +70,11 @@ check "session ran and ended"            "REDACTED-PROOF-END"
 check "write guard engaged"              "WRITE GUARD ENGAGED"
 check "session finished cleanly"         "REDACTED-PROOF-SESSION rc=0"
 check "dossier produced"                 "SUBJECT:"
+if sed -n '/REDACTED-PROOF-SESSION/,/REDACTED-PROOF-END/p' "$OUT/proof-session.txt" | grep -qE ' inet6? ' ; then
+    echo "  FAIL  a network interface has an address (must stay offline)"; fail=1
+else
+    echo "  ok    no network interface has an address"
+fi
 check "custody chain verified"           "custody chain: VERIFIED"
 if grep -q "WRITABLE" "$OUT/proof-session.txt"; then echo "  FAIL  a subject disk tested writable"; fail=1; fi
 echo "---- subject disk hashes ----"
@@ -80,6 +85,8 @@ else
 fi
 (cd "$SUBJ" && sha256sum ./*.img > "$OUT/after.sha256"; cp before.sha256 "$OUT/")
 rm -rf "$W"
+echo "---- console markers from the normal boot ----"
+grep -a "redacted:" "$OUT/serial-ui.log" | tr -d '\r' | cut -c1-200 || echo "  (none: tty1 login never started Redacted)"
 if [ "$fail" -ne 0 ]; then
     for log in proof ui; do
         echo "---- last 120 lines of serial-$log.log ----"

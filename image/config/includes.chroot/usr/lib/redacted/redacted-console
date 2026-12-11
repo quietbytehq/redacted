@@ -10,6 +10,7 @@ if command -v cage >/dev/null 2>&1 && ls /dev/dri/card* >/dev/null 2>&1; then
     WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1 \
         cage -s -- foot --config=/etc/redacted/foot.ini /usr/bin/redacted
     status=$?
+    echo "redacted: full-colour console exited with code $status" > /dev/kmsg 2>/dev/null || true
     # 0 = operator quit normally; anything else = kiosk failed, use the console
     [ "$status" -eq 0 ] && exit 0
     echo "Full-colour display unavailable (code $status); using the plain console."

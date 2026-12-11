@@ -54,8 +54,9 @@ grep -q redacted "$R/scripts/init-premount/ORDER" 2>/dev/null && ok "premount sc
 echo "Live filesystem:"
 unsquashfs -q -n -d "$W/fs" "$W/iso/live/filesystem.squashfs" \
     etc/systemd/system usr/bin/redacted usr/lib/redacted root/.bash_profile \
-    etc/shadow etc/udev/rules.d etc/lvm/lvmlocal.conf etc/mdadm/mdadm.conf \
-    usr/lib/systemd/system/redacted-writeguard.service usr/share/redacted >/dev/null
+    etc/shadow etc/udev/rules.d etc/lvm/lvmlocal.conf etc/mdadm/mdadm.conf etc/network \
+    usr/lib/systemd/system/redacted-writeguard.service usr/lib/systemd/system/redacted-proof.service \
+    usr/share/redacted >/dev/null
 has fs/usr/bin/redacted "launcher"
 has fs/usr/lib/redacted/src/redacted/writeguard.py "Redacted code"
 has fs/usr/lib/redacted/vendor/textual "bundled Textual"
@@ -67,10 +68,15 @@ has fs/usr/share/redacted/redacted-logo.svg "logo assets"
 for unit in udisks2.service smartd.service smartmontools.service live-config.service \
             systemd-fsck@.service systemd-fsck-root.service mdmonitor.service \
             mdcheck_start.timer xfs_scrub_all.timer e2scrub_all.timer fstrim.timer \
-            dm-event.socket lvm2-monitor.service systemd-networkd.service ssh.service; do
+            dm-event.socket lvm2-monitor.service systemd-networkd.service ssh.service \
+            ifup@.service networking.service ifupdown-pre.service apt-daily.timer apt-daily-upgrade.timer; do
     [ "$(readlink "$W/fs/etc/systemd/system/$unit" 2>/dev/null)" = /dev/null ] \
         && ok "masked $unit" || bad "$unit is not masked"
 done
+has fs/etc/systemd/system/multi-user.target.wants/redacted-proof.service "proof service installed (runs only with redacted.autorun=proof)"
+grep -q 'ConditionKernelCommandLine=redacted.autorun=proof' "$W/fs/usr/lib/systemd/system/redacted-proof.service" 2>/dev/null \
+    && ok "proof service is gated by its boot option" || bad "proof service not gated by redacted.autorun=proof"
+grep -qE 'inet (dhcp|static)' "$W/fs/etc/network/interfaces" 2>/dev/null && bad "network interfaces configured" || ok "no network interface configured"
 grep -q '^root:[!*]' "$W/fs/etc/shadow" && ok "root password locked" || bad "root has a usable password"
 grep -q 'AUTO -all' "$W/fs/etc/mdadm/mdadm.conf" && ok "mdadm auto-assembly off" || bad "mdadm AUTO -all missing"
 grep -q 'event_activation = 0' "$W/fs/etc/lvm/lvmlocal.conf" && ok "LVM event activation off" || bad "LVM event activation on"

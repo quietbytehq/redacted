@@ -1,0 +1,13 @@
+#!/bin/sh
+# Unattended proof session, run by redacted-proof.service only when the boot
+# option redacted.autorun=proof is present (the QEMU write-guard test).
+# One read-only session, results on the console, then power off.
+udevadm settle --timeout=30 || true
+echo "REDACTED-PROOF-BEGIN"
+/usr/bin/redacted --console --plain --operator "QEMU proof" --case IR-PROOF-0001
+echo "REDACTED-PROOF-SESSION rc=$?"
+lsblk -o NAME,RO,TYPE,SIZE,FSTYPE,MOUNTPOINTS
+echo "global addresses:"; ip -o address show scope global 2>/dev/null || true
+echo "REDACTED-PROOF-END"
+sync
+systemctl --no-block poweroff
