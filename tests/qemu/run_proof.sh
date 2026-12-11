@@ -29,7 +29,7 @@ boot() {  # name extra-options
     # shellcheck disable=SC2086
     qemu-system-x86_64 -machine "accel=$ACCEL" -m 4096 -smp 2 -no-reboot \
         -cdrom "$ISO" -kernel "$W/vmlinuz" -initrd "$W/initrd.img" \
-        -append "$OPTS console=tty0 console=ttyS0,115200 $extra" \
+        -append "$(echo "$OPTS" | sed 's/ quiet//') console=tty0 console=ttyS0,115200 systemd.show_status=1 $extra" \
         $DRIVES -vga std -display none \
         -serial "file:$OUT/serial-$name.log" -qmp "unix:$W/qmp-$name,server,nowait" &
     QPID=$!
@@ -80,4 +80,12 @@ else
 fi
 (cd "$SUBJ" && sha256sum ./*.img > "$OUT/after.sha256"; cp before.sha256 "$OUT/")
 rm -rf "$W"
-[ "$fail" -eq 0 ] && echo "WRITE-GUARD PROOF PASSED" || { echo "WRITE-GUARD PROOF FAILED"; exit 1; }
+if [ "$fail" -ne 0 ]; then
+    for log in proof ui; do
+        echo "---- last 120 lines of serial-$log.log ----"
+        tail -n 120 "$OUT/serial-$log.log" | tr -d '\r' | cut -c1-220
+    done
+    echo "WRITE-GUARD PROOF FAILED"
+    exit 1
+fi
+echo "WRITE-GUARD PROOF PASSED"

@@ -46,6 +46,8 @@ unmkinitramfs "$W/iso/live/initrd.img" "$W/initrd" >/dev/null 2>&1
 R=$(find "$W/initrd" -maxdepth 2 -type d -name scripts -printf '%h\n' | tail -1)
 has "${R#"$W"/}/scripts/init-premount/redacted" "init-premount lock script"
 has "${R#"$W"/}/usr/lib/redacted/writeguard.sh" "writeguard.sh"
+[ -x "$R/usr/lib/redacted/writeguard.sh" ] && ok "writeguard.sh is executable" || bad "writeguard.sh is not executable (boot would stop)"
+[ -x "$R/usr/sbin/blockdev" ] || [ -x "$R/sbin/blockdev" ] && ok "blockdev present" || bad "blockdev missing from initramfs"
 has "${R#"$W"/}/usr/lib/udev/rules.d/00-redacted-readonly.rules" "udev read-only rule"
 grep -q redacted "$R/scripts/init-premount/ORDER" 2>/dev/null && ok "premount script registered in ORDER" || bad "premount script not in ORDER"
 
