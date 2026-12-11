@@ -7,6 +7,7 @@ import pytest
 textual = pytest.importorskip("textual")
 
 from redacted.session import demo_backend  # noqa: E402
+from redacted.tui import splash  # noqa: E402
 from redacted.tui.app import (BreachScreen, CustodyScreen, DossierScreen,  # noqa: E402
                               RedactedApp, StartScreen, Typewriter, dossier_text)
 
@@ -23,7 +24,8 @@ async def _to_case_file(app, pilot):
 @pytest.mark.parametrize("plain", [False, True])
 def test_operator_flow(tmp_path, plain):
     async def go():
-        app = RedactedApp("A. Operator", "IR-TUI-001", plain=plain, backend=demo_backend(), case_root=tmp_path)
+        app = RedactedApp("A. Operator", "IR-TUI-001", plain=plain, backend=demo_backend(), case_root=tmp_path,
+                          show_splash=False)
         async with app.run_test(size=(120, 40)) as pilot:
             assert isinstance(app.screen, StartScreen)
             await _to_case_file(app, pilot)
@@ -43,7 +45,7 @@ def test_operator_flow(tmp_path, plain):
 
 def test_operator_name_required(tmp_path):
     async def go():
-        app = RedactedApp("", "IR-1", backend=demo_backend(), case_root=tmp_path)
+        app = RedactedApp("", "IR-1", backend=demo_backend(), case_root=tmp_path, show_splash=False)
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.click("#begin")
             await pilot.pause(0.1)
@@ -53,7 +55,8 @@ def test_operator_name_required(tmp_path):
 
 def test_breach_shows_red_screen_and_blocks_dossier(tmp_path):
     async def go():
-        app = RedactedApp("A. Operator", "IR-B", backend=demo_backend(breach=True), case_root=tmp_path)
+        app = RedactedApp("A. Operator", "IR-B", backend=demo_backend(breach=True), case_root=tmp_path,
+                          show_splash=False)
         async with app.run_test(size=(120, 40)) as pilot:
             await pilot.click("#begin")
             for _ in range(100):
@@ -75,3 +78,28 @@ def test_redaction_bars_hide_unrevealed_findings(tmp_path):
     partial = dossier_text(d, revealed=1).plain
     assert "Dell Inc." in partial and "PowerEdge" not in partial and "█" * 14 in partial
     assert "PowerEdge R730" in dossier_text(d).plain
+
+
+def test_splash_first_key_skips_animation_second_continues(tmp_path):
+    async def go():
+        app = RedactedApp("A. Operator", "IR-S", backend=demo_backend(), case_root=tmp_path)
+        async with app.run_test(size=(120, 48)) as pilot:
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, splash.SplashScreen) and not app.screen.ready
+            await pilot.press("x")
+            assert isinstance(app.screen, splash.SplashScreen) and app.screen.ready
+            await pilot.press("x")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, StartScreen)
+            assert app.session is None          # nothing starts without the operator
+    asyncio.run(go())
+
+
+def test_splash_text_art():
+    art = splash.logo().plain.splitlines()
+    assert len(art) == 7 and len({len(line) for line in art}) == 1
+    assert "AS IS" in splash.DISCLAIMER and "no responsibility" in splash.DISCLAIMER
+    title = splash.title().plain.splitlines()
+    assert len(title) == 5 and "█████" in title[0]
+    hidden = splash.title(revealed=0).plain
+    assert set(hidden.replace(" ", "").replace("\n", "")) == {"█"}

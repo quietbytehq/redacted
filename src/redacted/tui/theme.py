@@ -19,6 +19,26 @@ NOTICE = (
 )
 
 
+# Start screen uses the Quiet Byte brand template (colours from the logo).
+QB_CSS = """
+StartScreen { background: #0d0a34; color: #ffffff; }
+StartScreen #classification { background: #fa4c60; color: #ffffff; }
+StartScreen #meta { color: #b1afc5; }
+StartScreen #guard { color: #ffffff; }
+StartScreen #form { width: 84; height: auto; }
+StartScreen #brand { width: 100%; height: auto; margin: 1 0 0 0; }
+StartScreen #notice { border: heavy #fa4c60; color: #ffffff; padding: 0 2; margin: 1 0; }
+StartScreen Label { color: #b1afc5; margin-top: 1; }
+StartScreen Input { background: #16124f; color: #ffffff; border: tall #29268e; }
+StartScreen Input:focus { border: tall #fa4c60; }
+StartScreen Button { background: #fa4c60; color: #ffffff; border: none; margin-top: 1; width: 100%; text-style: bold; }
+StartScreen Button:focus { background: #ff6b7d; color: #ffffff; text-style: bold; }
+StartScreen Button:hover { background: #ff6b7d; color: #ffffff; }
+StartScreen #error { color: #fa4c60; }
+StartScreen #center { align: center top; }
+"""
+
+
 @dataclass(frozen=True)
 class Theme:
     name: str
@@ -61,6 +81,7 @@ class Theme:
             padding: 2 4; margin: 2 4; content-align: center middle; }}
         DataTable {{ background: {self.bg}; color: {self.fg}; }}
         Footer {{ background: {self.bg}; color: {self.dim}; }}
+        {QB_CSS}
         """
 
 

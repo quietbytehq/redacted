@@ -11,6 +11,7 @@ from pathlib import Path
 from . import __version__
 from .session import Session, default_case_number, demo_backend
 from .tui import theme as T
+from .tui.splash import DISCLAIMER
 
 
 def parse(argv: list[str] | None = None) -> argparse.Namespace:
@@ -19,6 +20,7 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--case", default="", help=f"case number (default {default_case_number()})")
     p.add_argument("--plain", action="store_true", help="no effects: plain colours, no typewriter or redaction")
     p.add_argument("--green", action="store_true", help="green phosphor instead of amber")
+    p.add_argument("--no-splash", action="store_true", help="skip the opening logo and disclaimer")
     p.add_argument("--console", action="store_true", help="no full-screen interface; print progress and the dossier")
     p.add_argument("--demo", action="store_true", help="run against built-in demo data (no disks touched)")
     p.add_argument("--demo-breach", action="store_true", help="demo of a failed write guard")
@@ -44,6 +46,9 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         print(T.pick(args.plain, args.green).title)
         print(T.NOTICE)
+        print()
+        print(DISCLAIMER)
+        print()
         if demo:
             print("*** DEMO DATA: no disks are read or touched ***")
         kw = {"case_root": case_root} if case_root else {}
@@ -57,7 +62,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if ok else 3
 
     from .tui.app import RedactedApp
-    RedactedApp(args.operator, args.case, args.plain, args.green, backend, case_root).run()
+    RedactedApp(args.operator, args.case, args.plain, args.green, backend, case_root,
+                show_splash=not args.no_splash).run()
     return 0
 
 

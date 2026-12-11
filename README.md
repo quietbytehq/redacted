@@ -15,11 +15,15 @@ PYTHONPATH=src python3 -m redacted --demo --plain   # no effects
 PYTHONPATH=src python3 -m redacted --demo-breach    # what a failed write guard looks like
 ```
 
-Keys: Enter opens the case file, `l` custody log, `d` dossier, `b` briefing, `q` quit.
+Opens with the Quiet Byte logo and disclaimer (any key continues; `--no-splash` skips it). Keys: Enter opens the case file, `l` custody log, `d` dossier, `b` briefing, `q` quit.
 
 ## ⚠️ Authorised use only
 
 Redacted is a defensive tool for systems you own or are authorised to examine. It does no password cracking, no encryption bypass and has no evasion features. An encrypted volume is opened only when you supply its key or recovery file.
+
+## Disclaimer
+
+Redacted is provided "AS IS", without warranties or conditions of any kind, as set out in the Apache License 2.0. Quiet Byte and the contributors accept no responsibility or liability for any loss, damage, data loss, legal consequence or other harm arising from the use or misuse of this software. You alone are responsible for being authorised to examine a machine, for following the law and your organisation's policies, and for how you handle the evidence. Redacted is designed never to write to the subject's disks, but no tool is perfect: verify its findings independently before relying on them in any legal, disciplinary or insurance matter. Not affiliated with or endorsed by any government or law-enforcement agency.
 
 ## Principles
 

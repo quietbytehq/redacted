@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
+from rich.align import Align
+from rich.console import Group
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
@@ -15,6 +17,7 @@ from textual.widgets import Button, DataTable, Footer, Input, Label, Static
 from ..custody import iter_entries
 from ..dossier import Dossier
 from ..session import Backend, Session, default_case_number
+from . import splash
 from . import theme as T
 
 if TYPE_CHECKING:
@@ -109,7 +112,10 @@ class StartScreen(Screen):
     def compose(self) -> ComposeResult:
         app: RedactedApp = self.app  # type: ignore[assignment]
         yield CaseHeader()
-        with Vertical():
+        with VerticalScroll(id="center"), Vertical(id="form"):
+            yield Static(Group(Align.center(splash.logo()), Align.center(splash.wordmark()),
+                               Align.center(Text("R E D A C T E D", style=f"bold {splash.QB_CORAL}"))),
+                         id="brand")
             yield Static(T.NOTICE, id="notice")
             yield Label("Operator name (recorded in every log entry)")
             yield Input(value=app.operator, placeholder="e.g. J. Smith", id="operator")
@@ -287,7 +293,8 @@ class RedactedApp(App):
     BINDINGS = [Binding("ctrl+c", "quit", "Quit", show=False)]
 
     def __init__(self, operator: str = "", case: str = "", plain: bool = False, green: bool = False,
-                 backend: Backend | None = None, case_root=None):
+                 backend: Backend | None = None, case_root=None, show_splash: bool = True):
+        self.show_splash = show_splash
         self.theme_ = T.pick(plain, green)
         self.CSS = self.theme_.css()
         super().__init__()
@@ -301,7 +308,13 @@ class RedactedApp(App):
 
     def on_mount(self) -> None:
         self.install_screen(BriefingScreen(), "briefing")
-        self.push_screen(StartScreen())
+        if self.show_splash:
+            self.push_screen(splash.SplashScreen(effects=self.theme_.effects))
+        else:
+            self.push_screen(StartScreen())
+
+    def splash_done(self) -> None:
+        self.switch_screen(StartScreen())
 
     def start_session(self) -> None:
         kw = {"case_root": self.case_root} if self.case_root else {}
