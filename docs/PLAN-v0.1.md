@@ -96,5 +96,5 @@ Kernel arguments on every boot entry: `toram noswap md_mod.start_ro=1 systemd.gp
 ## Open questions for you
 
 1. Phosphor colour default: amber or green?
-2. ISO size target ~2 GB: drop `plaso` from v0.1 (it is large) and add it in v0.2?
+2. ISO size target ~2 GB: plaso moves out of v0.1 (decided: it arrives with triage in v0.3).
 3. Builds: GitHub Actions only, or also the LAN build container?

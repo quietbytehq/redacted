@@ -18,19 +18,43 @@ How a Redacted examination runs from start to finish. Items marked *(v0.x)* are 
    - **BREACH** (red screen): stop, power off, report.
 8. **Probing.** Filesystems are mounted read-only; hardware, disks, OS, VMs and encryption are identified.
 9. **Dossier.** Read the SUBJECT summary line, the confidence of each finding and any ENCRYPTION SUSPECTED flags.
-10. **Triage** *(v0.2)*: ransom notes, encryption timeline (first and last modified), suspicious files, persistence, collected logs.
-11. **Collect evidence** *(v0.2)*: choose the evidence drive. It is the only disk ever unlocked, and every copied file is hashed and logged.
+10. **Triage** *(v0.3)*: ransom notes, encryption timeline (first and last modified), suspicious files, persistence, collected logs.
+11. **Collect evidence** *(v0.3)*: choose the evidence drive. It is the only disk ever unlocked, and every copied file is hashed and logged.
 12. **Optional disk image** *(v0.4)*: full image to the evidence drive, verified by hash.
-13. **Optional remote review** *(v0.3)*: investigator laptop on a direct cable (10.77.77.x), using SSH or the web UI. No internet.
+13. **Remote review** *(v0.2)*: at boot, pick the network port that has a cable and type an IP. Connect the investigator laptop by direct cable and use the web UI or the read-only SSH menu, yourself or through an AI agent. See *Remote review* below.
 
 ## Closing
 
 14. Open the custody log page and confirm **CHAIN OF CUSTODY VERIFIED**.
-15. Generate the case report *(v0.2)*: dossier, findings, timeline, artifact hashes, custody log, as HTML or PDF.
+15. Generate the case report *(v0.3)*: dossier, findings, timeline, artifact hashes, custody log, as HTML or PDF.
 16. Quit (logs the session end), power off, remove the evidence drive.
 17. Store the evidence drive securely. Record its hash and who holds it, so custody continues outside Redacted.
 
 **Rule throughout:** do not boot the subject's own operating system until evidence is collected. Do recovery work on copies, never on originals.
+
+---
+
+## Remote review over a direct cable *(v0.2)*
+
+Never connect Redacted to the network the attacker was in. Use a direct Ethernet cable to the investigator laptop, or a switch port on an isolated VLAN.
+
+```
+ Investigator laptop                    Subject machine
+ Wi-Fi: office/home network             booted from Redacted
+ Ethernet: 10.77.77.20/24 ── cable ──   10.77.77.10/24
+ (no gateway on this port)              (no gateway, no DNS, firewall on)
+```
+
+1. Unplug the subject's network cables, boot Redacted, pick the port with a link and enter an IP (default `10.77.77.10/24`).
+2. On the laptop (Ubuntu), give the Ethernet port a static address with no gateway:
+   ```
+   nmcli con add type ethernet ifname <eth-port> con-name redacted \
+     ipv4.method manual ipv4.addresses 10.77.77.20/24 ipv4.never-default yes ipv6.method disabled
+   ```
+3. Open `https://10.77.77.10` (token shown on the subject's screen) or `ssh investigator@10.77.77.10`. Both open a read-only menu of what is available: dossier, logs, timeline, VM list.
+4. An AI agent on the laptop can use the same read-only access. Every command and every view is recorded in the custody log.
+
+Rules: use a different address range on the cable from the laptop's other network; never set a gateway on either end of the cable; Redacted accepts connections only from the one investigator address.
 
 ---
 
@@ -42,9 +66,9 @@ How a Redacted examination runs from start to finish. Items marked *(v0.x)* are 
 <case>/
   custody.jsonl        hash-chained log of everything done
   dossier.json         machine identity and findings
-  report.html / .pdf   case report (v0.2)
-  artifacts/           collected logs, ransom notes, suspicious files, each hashed (v0.2)
-  timeline.csv         modification timeline (v0.2; plaso super-timeline later)
+  report.html / .pdf   case report (v0.3)
+  artifacts/           collected logs, ransom notes, suspicious files, each hashed (v0.3)
+  timeline.csv         modification timeline (v0.3; plaso super-timeline later)
   images/              disk images with hash files (v0.4)
 ```
 
@@ -86,4 +110,4 @@ An AI assistant is useful for correlating logs, building a timeline narrative, i
 
 > Here is a forensic dossier, a modification timeline and ESXi logs from a host that was hit by ransomware. Build a timeline of the attack (initial access, lateral movement, encryption start and end), identify the likely ransomware family with your confidence, list the evidence for each conclusion, and say what else I should collect to confirm it.
 
-*(Planned for v0.2: an "AI briefing pack" export that bundles the text artifacts, masks personal data and records the export in the custody log.)*
+*(Planned for v0.3: an "AI briefing pack" export that bundles the text artifacts, masks personal data and records the export in the custody log.)*

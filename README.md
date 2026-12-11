@@ -37,10 +37,12 @@ Redacted is provided "AS IS", without warranties or conditions of any kind, as s
 | Version | Scope |
 |---|---|
 | v0.1 | Boot, write guard, passive probing, Subject Dossier, local text interface |
-| v0.2 | Ransomware triage, log collectors, evidence drive, case report |
-| v0.3 | Isolated network, SSH, web UI |
+| v0.2 | Remote review: network port and IP chosen at boot, firewall, web UI, read-only SSH menu, read-only access for AI agents, log viewers (ESXi, Windows, Linux) |
+| v0.3 | Ransomware triage (ransom notes, encryption timeline, persistence), evidence drive, case report, AI briefing pack, plaso |
 | v0.4 | Imaging mode, YARA and IOC loading |
 | v0.5 | More filesystems and OS detectors, polish, docs |
+
+See [docs/ROADMAP.md](docs/ROADMAP.md) for details.
 
 ## Licence
 
