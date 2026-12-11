@@ -1,0 +1,39 @@
+#!/bin/sh
+# Lock down everything that could write to, assemble or mount a subject disk
+# on its own. Runs inside the image chroot at build time.
+set -e
+
+chmod 0755 /usr/lib/redacted/writeguard.sh \
+           /etc/initramfs-tools/hooks/redacted \
+           /etc/initramfs-tools/scripts/init-premount/redacted
+
+systemctl enable redacted-writeguard.service
+
+# No automounting, no filesystem checks, no auto-activation.
+# Swap is refused by the `noswap` boot option and swapoff in the guard service;
+# GPT auto-mounting is off via `systemd.gpt_auto=0` on the kernel command line.
+for unit in udisks2.service \
+            systemd-fsck-root.service systemd-fsck@.service \
+            mdmonitor.service mdadm-last-resort@.timer mdadm-last-resort@.service \
+            lvm2-monitor.service lvm2-lvmpolld.socket \
+            zfs-import-cache.service zfs-import-scan.service zfs-mount.service \
+            smartmontools.service smartd.service; do
+    systemctl mask "$unit" || true
+done
+
+# mdadm: never assemble arrays automatically.
+mkdir -p /etc/mdadm
+printf 'AUTO -all\n' >> /etc/mdadm/mdadm.conf
+
+# LVM: no event-driven or automatic activation.
+mkdir -p /etc/lvm
+cat > /etc/lvm/lvmlocal.conf <<'EOF'
+global {
+    event_activation = 0
+}
+activation {
+    auto_activation_volume_list = []
+}
+EOF
+
+update-initramfs -u -k all

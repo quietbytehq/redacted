@@ -1,0 +1,14 @@
+# Redacted write guard: every block device is locked read-only the moment it
+# appears, before RAID, LVM or desktop tools see it. Numbered 00 so its RUN
+# entry is queued ahead of every other rule's.
+SUBSYSTEM!="block", GOTO="redacted_end"
+ACTION!="add|change", GOTO="redacted_end"
+KERNEL=="loop*|ram*|zram*", GOTO="redacted_end"
+
+# No inotify watch: closing a device must not trigger re-probing.
+OPTIONS+="nowatch"
+# Keep udisks and desktop automounters away.
+ENV{UDISKS_IGNORE}="1", ENV{UDISKS_AUTO}="0", ENV{UDISKS_SYSTEM}="1"
+RUN+="/usr/lib/redacted/writeguard.sh lock $devnode"
+
+LABEL="redacted_end"

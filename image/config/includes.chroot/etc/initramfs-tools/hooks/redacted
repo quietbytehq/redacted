@@ -1,0 +1,14 @@
+#!/bin/sh
+# Copy the write guard into the initramfs, so disks are locked before
+# live-boot scans for its medium.
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "${1:-}" in prereqs) prereqs; exit 0 ;; esac
+
+# shellcheck source=/dev/null
+. /usr/share/initramfs-tools/hook-functions
+
+copy_exec /usr/sbin/blockdev /usr/sbin
+copy_exec /usr/lib/redacted/writeguard.sh /usr/lib/redacted
+mkdir -p "$DESTDIR/usr/lib/udev/rules.d"
+cp /etc/udev/rules.d/00-redacted-readonly.rules "$DESTDIR/usr/lib/udev/rules.d/"

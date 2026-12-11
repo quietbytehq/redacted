@@ -1,0 +1,16 @@
+[Unit]
+Description=Redacted write guard: lock all block devices read-only
+DefaultDependencies=no
+After=systemd-udevd.service
+Before=local-fs-pre.target swap.target systemd-udev-trigger.service
+Wants=local-fs-pre.target
+ConditionPathExists=/usr/lib/redacted/writeguard.sh
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/redacted/writeguard.sh lock-all
+ExecStart=-/usr/sbin/swapoff -a
+
+[Install]
+WantedBy=sysinit.target

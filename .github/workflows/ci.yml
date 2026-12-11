@@ -17,4 +17,12 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install pytest==8.3.4
-      - run: PYTHONPATH=src python -m pytest -v
+      - name: Unit tests (as root, so the real loop-device write-guard test runs)
+        run: sudo env PYTHONPATH=src "$(which python)" -m pytest -v -rs
+      - name: Lint shell scripts
+        run: |
+          shellcheck -s sh \
+            image/config/includes.chroot/usr/lib/redacted/writeguard.sh \
+            image/config/hooks/live/*.hook.chroot \
+            image/config/includes.chroot/etc/initramfs-tools/hooks/redacted \
+            image/config/includes.chroot/etc/initramfs-tools/scripts/init-premount/redacted

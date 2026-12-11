@@ -1,0 +1,9 @@
+#!/bin/sh
+# Runs after udev has settled in the initramfs and before live-boot looks for
+# its medium. live-boot mounts candidate devices to find the image; with every
+# disk already read-only, a journaled filesystem cannot be replayed.
+PREREQ="udev"
+prereqs() { echo "$PREREQ"; }
+case "${1:-}" in prereqs) prereqs; exit 0 ;; esac
+
+/usr/lib/redacted/writeguard.sh lock-all

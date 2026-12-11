@@ -65,7 +65,15 @@ docs/
   PLAN-v0.1.md
 ```
 
-Kernel arguments on every boot entry: `toram noswap md_mod.start_ro=1 systemd.mask=udisks2.service systemd.mask=systemd-fsck@.service` (final list confirmed during step 6).
+Kernel arguments on every boot entry: `toram noswap md_mod.start_ro=1 systemd.gpt_auto=0 rd.systemd.gpt_auto=0` (final list confirmed during step 6). udisks2, fsck, mdadm and LVM auto-activation and ZFS import units are masked in the image itself.
+
+### Write-guard layers (step 2, done)
+
+1. **initramfs:** the udev rule and `writeguard.sh lock-all` run before live-boot searches disks for its medium.
+2. **udev (00-redacted-readonly.rules):** any device that appears later, such as a USB disk plugged in mid-session, is locked first.
+3. **systemd (redacted-writeguard.service):** `lock-all` again before `local-fs-pre.target`, plus `swapoff -a`.
+4. **Self-test:** `BLKROGET` must say read-only, then a zero-byte `write()` must be refused with EPERM. Tested on a real loop device: the image's SHA-256 does not change.
+5. **Evidence unlock:** only a disk classified as evidence can be made writable. It is registered first, so udev does not re-lock it.
 
 ## Read-only mount table (v0.1)
 
