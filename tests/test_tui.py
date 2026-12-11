@@ -103,3 +103,9 @@ def test_splash_text_art():
     assert len(title) == 5 and "█████" in title[0]
     hidden = splash.title(revealed=0).plain
     assert set(hidden.replace(" ", "").replace("\n", "")) == {"█"}
+
+
+def test_default_theme_is_quiet_byte_navy():
+    from redacted.tui import theme as T
+    assert T.pick() is T.NAVY and T.NAVY.bg == "#0d0a34"
+    assert T.pick(amber=True) is T.AMBER and T.pick(green=True) is T.GREEN and T.pick(plain=True) is T.PLAIN

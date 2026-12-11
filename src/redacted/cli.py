@@ -19,7 +19,8 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--operator", default="", help="operator name, recorded in every log entry")
     p.add_argument("--case", default="", help=f"case number (default {default_case_number()})")
     p.add_argument("--plain", action="store_true", help="no effects: plain colours, no typewriter or redaction")
-    p.add_argument("--green", action="store_true", help="green phosphor instead of amber")
+    p.add_argument("--amber", action="store_true", help="amber phosphor on black instead of Quiet Byte navy")
+    p.add_argument("--green", action="store_true", help="green phosphor on black instead of Quiet Byte navy")
     p.add_argument("--no-splash", action="store_true", help="skip the opening logo and disclaimer")
     p.add_argument("--console", action="store_true", help="no full-screen interface; print progress and the dossier")
     p.add_argument("--demo", action="store_true", help="run against built-in demo data (no disks touched)")
@@ -44,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
         if not args.operator:
             print("--console needs --operator", file=sys.stderr)
             return 2
-        print(T.pick(args.plain, args.green).title)
+        print(T.pick(args.plain, args.green, args.amber).title)
         print(T.NOTICE)
         print()
         print(DISCLAIMER)
@@ -63,7 +64,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from .tui.app import RedactedApp
     RedactedApp(args.operator, args.case, args.plain, args.green, backend, case_root,
-                show_splash=not args.no_splash).run()
+                show_splash=not args.no_splash, amber=args.amber).run()
     return 0
 
 

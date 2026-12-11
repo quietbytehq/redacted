@@ -293,9 +293,10 @@ class RedactedApp(App):
     BINDINGS = [Binding("ctrl+c", "quit", "Quit", show=False)]
 
     def __init__(self, operator: str = "", case: str = "", plain: bool = False, green: bool = False,
-                 backend: Backend | None = None, case_root=None, show_splash: bool = True):
+                 backend: Backend | None = None, case_root=None, show_splash: bool = True,
+                 amber: bool = False):
         self.show_splash = show_splash
-        self.theme_ = T.pick(plain, green)
+        self.theme_ = T.pick(plain, green, amber)
         self.CSS = self.theme_.css()
         super().__init__()
         self.operator, self.case = operator, case

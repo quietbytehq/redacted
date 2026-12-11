@@ -47,6 +47,7 @@ class Theme:
     bg: str
     alert: str
     effects: bool
+    on_alert: str = "#000000"     # text colour on the alert-coloured classification bar
 
     @property
     def title(self) -> str:
@@ -55,7 +56,7 @@ class Theme:
     def css(self) -> str:
         return f"""
         Screen {{ background: {self.bg}; color: {self.fg}; }}
-        #classification {{ background: {self.alert if self.effects else self.bg}; color: {self.bg if self.effects else self.fg};
+        #classification {{ background: {self.alert if self.effects else self.bg}; color: {self.on_alert if self.effects else self.fg};
             text-style: bold; content-align: center middle; height: 1; }}
         #meta {{ height: 1; color: {self.dim}; padding: 0 1; }}
         #guard {{ height: 1; padding: 0 1; text-style: bold; color: {self.fg}; }}
@@ -85,12 +86,15 @@ class Theme:
         """
 
 
+NAVY = Theme("navy", "#ffffff", "#b1afc5", "#0d0a34", "#fa4c60", True, "#ffffff")   # Quiet Byte colours (default)
 AMBER = Theme("amber", "#ffb000", "#a86f00", "#000000", "#d22b2b", True)
 GREEN = Theme("green", "#33ff66", "#1d9e40", "#000000", "#d22b2b", True)
 PLAIN = Theme("plain", "#e0e0e0", "#9a9a9a", "#101010", "#c0392b", False)
 
 
-def pick(plain: bool = False, green: bool = False) -> Theme:
+def pick(plain: bool = False, green: bool = False, amber: bool = False) -> Theme:
     if plain:
         return PLAIN
-    return GREEN if green else AMBER
+    if green:
+        return GREEN
+    return AMBER if amber else NAVY

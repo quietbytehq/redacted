@@ -10,7 +10,7 @@ Boot a compromised machine from Redacted and it never writes to the machine's ow
 
 ```
 pip install textual
-PYTHONPATH=src python3 -m redacted --demo           # amber briefing-room look
+PYTHONPATH=src python3 -m redacted --demo           # Quiet Byte navy (--amber, --green for phosphor looks)
 PYTHONPATH=src python3 -m redacted --demo --plain   # no effects
 PYTHONPATH=src python3 -m redacted --demo-breach    # what a failed write guard looks like
 ```
