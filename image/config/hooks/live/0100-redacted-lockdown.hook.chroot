@@ -17,8 +17,22 @@ for unit in udisks2.service \
             mdmonitor.service mdadm-last-resort@.timer mdadm-last-resort@.service \
             lvm2-monitor.service lvm2-lvmpolld.socket \
             zfs-import-cache.service zfs-import-scan.service zfs-mount.service \
-            smartmontools.service smartd.service; do
-    systemctl mask "$unit" || true
+            smartmontools.service smartd.service \
+            live-config.service \
+            mdcheck_start.timer mdcheck_continue.timer mdmonitor-oneshot.timer \
+            xfs_scrub_all.timer xfs_scrub_all.service \
+            e2scrub_all.timer e2scrub_all.service e2scrub_reap.service \
+            fstrim.timer fstrim.service \
+            dm-event.socket dm-event.service; do
+    # an alias symlink (e.g. smartd -> smartmontools) blocks masking: remove it first
+    if [ -L "/etc/systemd/system/$unit" ] && [ "$(readlink "/etc/systemd/system/$unit")" != /dev/null ]; then
+        rm -f "/etc/systemd/system/$unit"
+    fi
+    systemctl mask "$unit"
+done
+# Fail the build if any of these is not masked
+for unit in udisks2.service smartd.service live-config.service xfs_scrub_all.timer e2scrub_all.timer; do
+    [ "$(readlink "/etc/systemd/system/$unit")" = /dev/null ] || { echo "not masked: $unit" >&2; exit 1; }
 done
 
 # mdadm: never assemble arrays automatically.

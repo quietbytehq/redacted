@@ -1,0 +1,68 @@
+#!/bin/sh
+# shellcheck disable=SC2015  # ok() only prints; A && ok || bad is safe here
+# Open a built ISO and fail unless the write-guard pieces are really inside it.
+# Usage: sudo sh image/verify-iso.sh path/to/redacted.iso
+# Needs: xorriso, squashfs-tools, initramfs-tools-core (unmkinitramfs).
+set -eu
+ISO=$1
+W=$(mktemp -d)
+trap 'rm -rf "$W"' EXIT
+fail=0
+ok()  { echo "  ok    $1"; }
+bad() { echo "  FAIL  $1"; fail=1; }
+has() { if [ -e "$W/$1" ] || [ -L "$W/$1" ]; then ok "$2"; else bad "$2 ($1 missing)"; fi; }
+
+xorriso -osirrox on -indev "$ISO" -extract / "$W/iso" >/dev/null 2>&1
+
+echo "Boot entries:"
+for cfg in boot/grub/grub.cfg isolinux/live.cfg; do
+    f="$W/iso/$cfg"
+    [ -f "$f" ] || { bad "$cfg missing"; continue; }
+    entries=$(grep -cE '^\s*(linux|append)\s' "$f" || true)
+    [ "$entries" -gt 0 ] || { bad "$cfg has no kernel lines"; continue; }
+    for opt in boot=live toram noswap nopersistence md_mod.start_ro=1 systemd.gpt_auto=0 rd.systemd.gpt_auto=0; do
+        n=$(grep -E '^\s*(linux|append)\s' "$f" | grep -c -- " $opt\( \|$\)" || true)
+        [ "$n" -eq "$entries" ] && ok "$cfg: $opt on all $entries entries" \
+                                || bad "$cfg: $opt on only $n of $entries entries"
+    done
+    if grep -E '^\s*(linux|append)\s' "$f" | grep -q ' components'; then bad "$cfg: live-config components enabled"; fi
+done
+
+echo "UEFI / Secure Boot:"
+has iso/EFI/boot/bootx64.efi "EFI loader present"
+if find "$W/iso/EFI" -iname 'grubx64.efi' | grep -q .; then ok "signed GRUB next to shim"; else bad "grubx64.efi missing (no Secure Boot chain)"; fi
+
+echo "Initramfs (runs before live-boot scans disks):"
+mkdir -p "$W/initrd"
+unmkinitramfs "$W/iso/live/initrd.img" "$W/initrd" >/dev/null 2>&1
+R=$(find "$W/initrd" -maxdepth 2 -type d -name scripts -printf '%h\n' | tail -1)
+has "${R#"$W"/}/scripts/init-premount/redacted" "init-premount lock script"
+has "${R#"$W"/}/usr/lib/redacted/writeguard.sh" "writeguard.sh"
+has "${R#"$W"/}/usr/lib/udev/rules.d/00-redacted-readonly.rules" "udev read-only rule"
+grep -q redacted "$R/scripts/init-premount/ORDER" 2>/dev/null && ok "premount script registered in ORDER" || bad "premount script not in ORDER"
+
+echo "Live filesystem:"
+unsquashfs -q -n -d "$W/fs" "$W/iso/live/filesystem.squashfs" \
+    etc/systemd/system usr/bin/redacted usr/lib/redacted root/.bash_profile \
+    etc/shadow etc/udev/rules.d etc/lvm/lvmlocal.conf etc/mdadm/mdadm.conf \
+    usr/lib/systemd/system/redacted-writeguard.service usr/share/redacted >/dev/null
+has fs/usr/bin/redacted "launcher"
+has fs/usr/lib/redacted/src/redacted/writeguard.py "Redacted code"
+has fs/usr/lib/redacted/vendor/textual "bundled Textual"
+has fs/usr/lib/redacted/redacted-console "console script"
+has fs/root/.bash_profile "tty1 autostart"
+has fs/etc/udev/rules.d/00-redacted-readonly.rules "udev rule in live system"
+has fs/etc/systemd/system/sysinit.target.wants/redacted-writeguard.service "write-guard service enabled"
+has fs/usr/share/redacted/redacted-logo.svg "logo assets"
+for unit in udisks2.service smartd.service smartmontools.service live-config.service \
+            systemd-fsck@.service systemd-fsck-root.service mdmonitor.service \
+            mdcheck_start.timer xfs_scrub_all.timer e2scrub_all.timer fstrim.timer \
+            dm-event.socket lvm2-monitor.service systemd-networkd.service ssh.service; do
+    [ "$(readlink "$W/fs/etc/systemd/system/$unit" 2>/dev/null)" = /dev/null ] \
+        && ok "masked $unit" || bad "$unit is not masked"
+done
+grep -q '^root:[!*]' "$W/fs/etc/shadow" && ok "root password locked" || bad "root has a usable password"
+grep -q 'AUTO -all' "$W/fs/etc/mdadm/mdadm.conf" && ok "mdadm auto-assembly off" || bad "mdadm AUTO -all missing"
+grep -q 'event_activation = 0' "$W/fs/etc/lvm/lvmlocal.conf" && ok "LVM event activation off" || bad "LVM event activation on"
+
+[ "$fail" -eq 0 ] && echo "ISO verified." || { echo "ISO verification FAILED"; exit 1; }

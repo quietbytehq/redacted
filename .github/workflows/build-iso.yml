@@ -37,6 +37,12 @@ jobs:
             lb build
           '
 
+      - name: Verify the ISO contents (fails the build if any guard is missing)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xorriso squashfs-tools initramfs-tools-core >/dev/null
+          sudo sh image/verify-iso.sh image/redacted-amd64.hybrid.iso
+
       - name: Name, checksum and list contents
         run: |
           set -eu
