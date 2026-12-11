@@ -1,0 +1,77 @@
+"""Drive the full-screen interface headless, the way an operator would."""
+
+import asyncio
+
+import pytest
+
+textual = pytest.importorskip("textual")
+
+from redacted.session import demo_backend  # noqa: E402
+from redacted.tui.app import (BreachScreen, CustodyScreen, DossierScreen,  # noqa: E402
+                              RedactedApp, StartScreen, Typewriter, dossier_text)
+
+
+async def _to_case_file(app, pilot):
+    await pilot.click("#begin")
+    for _ in range(200):
+        await pilot.pause(0.05)
+        if app.session_done and app.get_screen("briefing").query_one(Typewriter).idle:
+            return
+    raise AssertionError("session did not finish")
+
+
+@pytest.mark.parametrize("plain", [False, True])
+def test_operator_flow(tmp_path, plain):
+    async def go():
+        app = RedactedApp("A. Operator", "IR-TUI-001", plain=plain, backend=demo_backend(), case_root=tmp_path)
+        async with app.run_test(size=(120, 40)) as pilot:
+            assert isinstance(app.screen, StartScreen)
+            await _to_case_file(app, pilot)
+            assert app.guard == "ok"
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, DossierScreen)
+            await pilot.press("l")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, CustodyScreen)
+            assert "VERIFIED" in str(app.screen.query_one("#verify").render())
+            await pilot.press("q")
+        assert app.session.verify_log().ok
+        assert '"session_end"' in app.session.log.path.read_text().splitlines()[-1]
+    asyncio.run(go())
+
+
+def test_operator_name_required(tmp_path):
+    async def go():
+        app = RedactedApp("", "IR-1", backend=demo_backend(), case_root=tmp_path)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.click("#begin")
+            await pilot.pause(0.1)
+            assert isinstance(app.screen, StartScreen) and app.session is None
+    asyncio.run(go())
+
+
+def test_breach_shows_red_screen_and_blocks_dossier(tmp_path):
+    async def go():
+        app = RedactedApp("A. Operator", "IR-B", backend=demo_backend(breach=True), case_root=tmp_path)
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.click("#begin")
+            for _ in range(100):
+                await pilot.pause(0.05)
+                if isinstance(app.screen, BreachScreen):
+                    break
+            assert isinstance(app.screen, BreachScreen)
+            assert app.guard == "breach"
+            await pilot.press("enter")
+            assert isinstance(app.screen, BreachScreen)
+    asyncio.run(go())
+
+
+def test_redaction_bars_hide_unrevealed_findings(tmp_path):
+    from redacted.dossier import Confidence, Dossier
+    d = Dossier("c")
+    d.add("hardware", "vendor", "Dell Inc.", Confidence.HIGH, "dmi")
+    d.add("hardware", "model", "PowerEdge R730", Confidence.HIGH, "dmi")
+    partial = dossier_text(d, revealed=1).plain
+    assert "Dell Inc." in partial and "PowerEdge" not in partial and "█" * 14 in partial
+    assert "PowerEdge R730" in dossier_text(d).plain
