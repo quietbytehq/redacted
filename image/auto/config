@@ -8,7 +8,10 @@ set -e
 #   md_mod.start_ro=1      md RAID arrays start read-only
 #   systemd.gpt_auto=0     no automatic mounting of GPT partitions (also in initramfs)
 # No "components": live-config does not run; Redacted configures itself.
-BOOT_OPTIONS="boot=live toram noswap nopersistence md_mod.start_ro=1 systemd.gpt_auto=0 rd.systemd.gpt_auto=0 quiet"
+BOOT_OPTIONS="boot=live toram noswap nopersistence md_mod.start_ro=1 systemd.gpt_auto=0 rd.systemd.gpt_auto=0"
+# The fail-safe entry gets the same guard options plus conservative hardware options
+# (live-build's default would add "components" and drop every guard option).
+FAILSAFE_OPTIONS="$BOOT_OPTIONS noapic noapm nodma nomce nolapic nosmp nomodeset vga=normal"
 
 lb config noauto \
     --mode debian \
@@ -23,7 +26,8 @@ lb config noauto \
     --apt-recommends false \
     --firmware-chroot true \
     --linux-flavours amd64 \
-    --bootappend-live "$BOOT_OPTIONS" \
+    --bootappend-live "$BOOT_OPTIONS quiet" \
+    --bootappend-live-failsafe "$FAILSAFE_OPTIONS" \
     --iso-application "Redacted" \
     --iso-publisher "Quiet Byte" \
     --iso-volume "REDACTED" \

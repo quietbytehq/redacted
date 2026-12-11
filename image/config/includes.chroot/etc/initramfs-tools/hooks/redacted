@@ -9,6 +9,9 @@ case "${1:-}" in prereqs) prereqs; exit 0 ;; esac
 . /usr/share/initramfs-tools/hook-functions
 
 copy_exec /usr/sbin/blockdev /usr/sbin
-copy_exec /usr/lib/redacted/writeguard.sh /usr/lib/redacted
+# Full target path: given a folder that does not exist yet, copy_exec would
+# save the file under the folder's name instead.
+mkdir -p "$DESTDIR/usr/lib/redacted"
+copy_exec /usr/lib/redacted/writeguard.sh /usr/lib/redacted/writeguard.sh
 mkdir -p "$DESTDIR/usr/lib/udev/rules.d"
 cp /etc/udev/rules.d/00-redacted-readonly.rules "$DESTDIR/usr/lib/udev/rules.d/"

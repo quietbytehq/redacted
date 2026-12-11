@@ -15,17 +15,25 @@ has() { if [ -e "$W/$1" ] || [ -L "$W/$1" ]; then ok "$2"; else bad "$2 ($1 miss
 xorriso -osirrox on -indev "$ISO" -extract / "$W/iso" >/dev/null 2>&1
 
 echo "Boot entries:"
-for cfg in boot/grub/grub.cfg isolinux/live.cfg; do
-    f="$W/iso/$cfg"
-    [ -f "$f" ] || { bad "$cfg missing"; continue; }
-    entries=$(grep -cE '^\s*(linux|append)\s' "$f" || true)
-    [ "$entries" -gt 0 ] || { bad "$cfg has no kernel lines"; continue; }
-    for opt in boot=live toram noswap nopersistence md_mod.start_ro=1 systemd.gpt_auto=0 rd.systemd.gpt_auto=0; do
-        n=$(grep -E '^\s*(linux|append)\s' "$f" | grep -c -- " $opt\( \|$\)" || true)
-        [ "$n" -eq "$entries" ] && ok "$cfg: $opt on all $entries entries" \
-                                || bad "$cfg: $opt on only $n of $entries entries"
+# Every menu file on the ISO. An entry that starts the live kernel must carry
+# every guard option; an entry that would boot the subject's own disk fails.
+for f in $(find "$W/iso/boot/grub" "$W/iso/isolinux" -name '*.cfg' 2>/dev/null | sort); do
+    cfg=${f#"$W"/iso/}
+    echo "  -- $cfg"
+    grep -nE '^\s*(linux|append|kernel|chainloader|COM32|com32|localboot|LOCALBOOT)\s' "$f" | sed 's/^/       /' || true
+    if grep -qE '^\s*(chainloader|localboot|LOCALBOOT)\s|chain\.c32' "$f"; then
+        bad "$cfg: has an entry that boots a local disk (would start the subject's OS)"
+    fi
+    live=$(grep -E '^\s*(linux|append)\s' "$f" | grep -c 'boot=live' || true)
+    [ "$live" -gt 0 ] || continue
+    for opt in toram noswap nopersistence md_mod.start_ro=1 systemd.gpt_auto=0 rd.systemd.gpt_auto=0; do
+        n=$(grep -E '^\s*(linux|append)\s' "$f" | grep 'boot=live' | grep -c -- " $opt\( \|$\)" || true)
+        [ "$n" -eq "$live" ] && ok "$cfg: $opt on all $live live entries" \
+                             || bad "$cfg: $opt on only $n of $live live entries"
     done
-    if grep -E '^\s*(linux|append)\s' "$f" | grep -q ' components'; then bad "$cfg: live-config components enabled"; fi
+    if grep -E '^\s*(linux|append)\s' "$f" | grep -q 'boot=live.* components'; then
+        bad "$cfg: live-config components enabled"
+    fi
 done
 
 echo "UEFI / Secure Boot:"

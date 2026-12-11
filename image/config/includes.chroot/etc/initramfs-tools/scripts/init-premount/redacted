@@ -6,4 +6,9 @@ PREREQ="udev"
 prereqs() { echo "$PREREQ"; }
 case "${1:-}" in prereqs) prereqs; exit 0 ;; esac
 
+# A missing write guard must stop the boot, never continue unprotected.
+if [ ! -x /usr/lib/redacted/writeguard.sh ]; then
+    echo "REDACTED: write guard missing from initramfs. Refusing to continue." >&2
+    panic "Redacted write guard missing"
+fi
 /usr/lib/redacted/writeguard.sh lock-all
