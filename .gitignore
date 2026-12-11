@@ -1,0 +1,21 @@
+__pycache__/
+*.pyc
+*.egg-info/
+build/
+dist/
+.venv/
+.pytest_cache/
+
+# live-build output
+image/.build/
+image/cache/
+image/chroot/
+image/binary/
+image/*.iso
+image/*.log
+*.iso
+*.img
+*.qcow2
+
+# test fixtures are generated, never committed
+tests/fixtures/*.img

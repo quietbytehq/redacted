@@ -1,0 +1,15 @@
+Redacted
+Copyright 2026 Quiet Byte
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Redacted is a defensive incident-response tool. Use it only on systems you
+own or are authorised to examine.
+
+The "top-secret briefing room" look is a fictional tribute. Redacted uses no
+real agency seal, logo or name and claims no government affiliation.
+
+The Redacted live image bundles third-party software (Debian packages and
+forensic tools such as The Sleuth Kit, libewf, hivex, YARA and vmfs-tools).
+Each keeps its own licence. A full list is generated with every release in
+the image's licence manifest.
