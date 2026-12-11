@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Iterable
 
-LSBLK_COLUMNS = "NAME,PATH,TYPE,SIZE,RO,RM,TRAN,FSTYPE,LABEL,UUID,MOUNTPOINTS,MODEL,SERIAL"
+LSBLK_COLUMNS = "NAME,PATH,TYPE,SIZE,RO,RM,TRAN,FSTYPE,LABEL,UUID,PTTYPE,MOUNTPOINTS,MODEL,SERIAL"
 LIVE_MOUNTS = ("/run/live/medium", "/lib/live/mount/medium")
 
 
@@ -40,6 +40,7 @@ class Device:
     fstype: str = ""
     label: str = ""
     uuid: str = ""
+    pttype: str = ""
     model: str = ""
     serial: str = ""
     transport: str = ""
@@ -65,6 +66,7 @@ def _flatten(nodes: Iterable[dict[str, Any]], parent: str | None = None) -> list
             fstype=n.get("fstype") or "",
             label=n.get("label") or "",
             uuid=n.get("uuid") or "",
+            pttype=n.get("pttype") or "",
             model=(n.get("model") or "").strip(),
             serial=(n.get("serial") or "").strip(),
             transport=n.get("tran") or "",
