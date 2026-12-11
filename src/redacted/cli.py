@@ -59,7 +59,10 @@ def main(argv: list[str] | None = None) -> int:
         if ok:
             print(json.dumps(session.dossier.to_dict(), indent=2))
         session.close()
+        result = session.verify_log()
         print(f"custody log: {session.log.path}")
+        print(f"custody chain: {'VERIFIED' if result.ok else 'BROKEN'} ({result.entries} entries)"
+              + ("" if result.ok else f" at entry {result.bad_seq}: {result.reason}"))
         return 0 if ok else 3
 
     from .tui.app import RedactedApp

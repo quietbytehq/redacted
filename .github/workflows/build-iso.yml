@@ -43,6 +43,22 @@ jobs:
           sudo apt-get install -y -qq xorriso squashfs-tools initramfs-tools-core >/dev/null
           sudo sh image/verify-iso.sh image/redacted-amd64.hybrid.iso
 
+      - name: Write-guard proof in QEMU (fails the build if any subject disk changes)
+        run: |
+          sudo apt-get install -y -qq qemu-system-x86 ntfs-3g xfsprogs cryptsetup-bin imagemagick >/dev/null
+          [ -e /dev/kvm ] && sudo chmod 666 /dev/kvm || echo "no KVM: using software emulation"
+          sudo sh tests/qemu/make_subjects.sh /tmp/subjects
+          sudo sh tests/qemu/run_proof.sh image/redacted-amd64.hybrid.iso /tmp/subjects proof
+          sudo chown -R "$(id -u)" proof
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: write-guard-proof
+          path: proof/
+          retention-days: 30
+          if-no-files-found: ignore
+
       - name: Name, checksum and list contents
         run: |
           set -eu
