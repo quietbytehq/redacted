@@ -17,7 +17,7 @@ from textual.widgets import Button, DataTable, Footer, Input, Label, Static
 from ..custody import iter_entries
 from ..dossier import Dossier
 from ..session import Backend, Session, default_case_number
-from . import splash
+from . import brand, splash
 from . import theme as T
 
 if TYPE_CHECKING:
@@ -27,13 +27,20 @@ MARKS = {"step": "▶", "ok": "  ✓", "warn": "  !", "breach": "  ✗", "done":
 REDACT = "█"
 
 
-class CaseHeader(Vertical):
-    DEFAULT_CSS = "CaseHeader { height: 3; }"
+class CaseHeader(Horizontal):
+    DEFAULT_CSS = """
+    CaseHeader { height: 3; }
+    CaseHeader #mark { width: 7; padding: 0 1; }
+    CaseHeader #rows { height: 3; }
+    """
 
     def compose(self) -> ComposeResult:
-        yield Static(self.app.theme_.title, id="classification")  # type: ignore[attr-defined]
-        yield Static("", id="meta")
-        yield Static(T.GUARD_PENDING, id="guard")
+        th = self.app.theme_  # type: ignore[attr-defined]
+        yield Static(brand.mark(th.fg, th.alert if th.effects else th.fg), id="mark")
+        with Vertical(id="rows"):
+            yield Static(th.title, id="classification")
+            yield Static("", id="meta")
+            yield Static(T.GUARD_PENDING, id="guard")
 
     def on_mount(self) -> None:
         self.refresh_state()
@@ -114,7 +121,8 @@ class StartScreen(Screen):
         yield CaseHeader()
         with VerticalScroll(id="center"), Vertical(id="form"):
             yield Static(Group(Align.center(splash.logo()), Align.center(splash.wordmark()),
-                               Align.center(Text("R E D A C T E D", style=f"bold {splash.QB_CORAL}"))),
+                               Text(""),
+                               Align.center(brand.lockup(splash.QB_WHITE, splash.QB_CORAL, splash.QB_WHITE))),
                          id="brand")
             yield Static(T.NOTICE, id="notice")
             yield Label("Operator name (recorded in every log entry)")

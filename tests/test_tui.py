@@ -109,3 +109,10 @@ def test_default_theme_is_quiet_byte_navy():
     from redacted.tui import theme as T
     assert T.pick() is T.NAVY and T.NAVY.bg == "#0d0a34"
     assert T.pick(amber=True) is T.AMBER and T.pick(green=True) is T.GREEN and T.pick(plain=True) is T.PLAIN
+
+
+def test_brand_mark_uses_console_safe_blocks():
+    from redacted.tui import brand
+    text = brand.mark("#fff", "#fa4c60").plain + brand.lockup("#fff", "#fa4c60", "#fff").plain
+    assert set(text) <= set("▄█▀ \nREDACT")
+    assert brand.mark("#fff", "#f00").plain.splitlines() == brand.MARK

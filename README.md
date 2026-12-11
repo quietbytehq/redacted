@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/redacted-256.png" width="128" alt="Redacted logo"></p>
+
 # Redacted
 
 **A read-only forensic live USB for incident response after a ransomware attack.**
