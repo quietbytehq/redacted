@@ -17,7 +17,8 @@ SCRIPT = Path(__file__).parents[1] / "image/config/includes.chroot/usr/lib/redac
 class FakeOps(BlockOps):
     """Simulates a disk: ro flag, and how the kernel answers open/write."""
 
-    def __init__(self, ro=True, open_errno=None, write_errno=errno.EPERM):
+    def __init__(self, ro=True, open_errno=None, write_errno=errno.EPERM, ro_errno=None):
+        self.ro_errno = ro_errno
         self.ro = {}
         self.default_ro = ro
         self.open_errno = open_errno
@@ -26,6 +27,8 @@ class FakeOps(BlockOps):
         self.closed = 0
 
     def get_ro(self, path):
+        if self.ro_errno:
+            raise OSError(self.ro_errno, os.strerror(self.ro_errno))
         return self.ro.get(path, self.default_ro)
 
     def set_ro(self, path, ro):
@@ -71,6 +74,20 @@ def test_writable_flag_fails_before_any_open():
 def test_flag_set_but_write_accepted_fails():
     r = self_test("/dev/sda", FakeOps(write_errno=None))
     assert not r.ok and "accepted" in r.detail
+
+
+@pytest.mark.parametrize("err", [errno.ENXIO, errno.ENOMEDIUM])
+def test_empty_drive_is_not_a_breach(err):
+    # QEMU/iDRAC empty floppy or card reader: the kernel cannot even read its flag
+    r = self_test("/dev/fd0", FakeOps(ro_errno=err))
+    assert r.ok and r.stage == "nomedium"
+    r = self_test("/dev/sdx", FakeOps(open_errno=err))
+    assert r.ok and r.stage == "nomedium"
+
+
+def test_other_flag_errors_still_fail():
+    r = self_test("/dev/sda", FakeOps(ro_errno=errno.EIO))
+    assert not r.ok and r.stage == "error"
 
 
 def test_unexpected_error_is_not_a_pass():

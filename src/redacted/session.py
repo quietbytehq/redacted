@@ -92,7 +92,8 @@ class Session:
 
         def record(r):
             self.log.append("write_guard_test", f"{r.device}: {'PASS' if r.ok else 'FAIL'} {r.detail}")
-            self.emit("ok" if r.ok else "breach", f"{r.device:<14} {'LOCKED' if r.ok else 'WRITABLE'}  {r.detail}")
+            state = "NO MEDIUM" if r.stage == "nomedium" else "LOCKED" if r.ok else "WRITABLE"
+            self.emit("ok" if r.ok else "breach", f"{r.device:<14} {state}  {r.detail}")
 
         try:
             verify_all(self.devices, self.backend.ops, log=record)

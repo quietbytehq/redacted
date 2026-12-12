@@ -54,6 +54,7 @@ EOF
 passwd -l root
 chmod 0755 /usr/bin/redacted /usr/lib/redacted/redacted-console /usr/lib/redacted/proof-session
 systemctl enable redacted-proof.service   # does nothing unless booted with redacted.autorun=proof
+systemctl enable redacted-diag.service    # does nothing unless booted with redacted.diag=1
 
 # Offline by default: nothing may bring up a network interface on its own.
 # (Remote review with a manually chosen address arrives in v0.2.)

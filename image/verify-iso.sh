@@ -56,6 +56,7 @@ unsquashfs -q -n -d "$W/fs" "$W/iso/live/filesystem.squashfs" \
     etc/systemd/system usr/bin/redacted usr/lib/redacted root/.bash_profile \
     etc/shadow etc/udev/rules.d etc/lvm/lvmlocal.conf etc/mdadm/mdadm.conf etc/network \
     usr/lib/systemd/system/redacted-writeguard.service usr/lib/systemd/system/redacted-proof.service \
+    usr/lib/systemd/system/redacted-diag.service \
     usr/share/redacted >/dev/null
 has fs/usr/bin/redacted "launcher"
 has fs/usr/lib/redacted/src/redacted/writeguard.py "Redacted code"
@@ -76,6 +77,8 @@ done
 has fs/etc/systemd/system/multi-user.target.wants/redacted-proof.service "proof service installed (runs only with redacted.autorun=proof)"
 grep -q 'ConditionKernelCommandLine=redacted.autorun=proof' "$W/fs/usr/lib/systemd/system/redacted-proof.service" 2>/dev/null \
     && ok "proof service is gated by its boot option" || bad "proof service not gated by redacted.autorun=proof"
+grep -q 'ConditionKernelCommandLine=redacted.diag=1' "$W/fs/usr/lib/systemd/system/redacted-diag.service" 2>/dev/null \
+    && ok "diagnostics service is gated by its boot option" || bad "diagnostics service not gated by redacted.diag=1"
 grep -qE 'inet (dhcp|static)' "$W/fs/etc/network/interfaces" 2>/dev/null && bad "network interfaces configured" || ok "no network interface configured"
 grep -q '^root:[!*]' "$W/fs/etc/shadow" && ok "root password locked" || bad "root has a usable password"
 grep -q 'AUTO -all' "$W/fs/etc/mdadm/mdadm.conf" && ok "mdadm auto-assembly off" || bad "mdadm AUTO -all missing"

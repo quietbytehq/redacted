@@ -51,7 +51,7 @@ done
 wait "$QPID" || true
 
 # 2. Normal boot: screenshot the full-colour console, splash then start screen
-boot ui ""
+boot ui "redacted.diag=1"
 sleep 100; shot ui ui-1-splash-animating
 sleep 20;  shot ui ui-2-splash-disclaimer
 python3 "$HERE/qmp.py" "$W/qmp-ui" key spc 2>/dev/null || true; sleep 2
@@ -87,6 +87,8 @@ fi
 rm -rf "$W"
 echo "---- console markers from the normal boot ----"
 grep -a "redacted:" "$OUT/serial-ui.log" | tr -d '\r' | cut -c1-200 || echo "  (none: tty1 login never started Redacted)"
+echo "---- main screen diagnostics from the normal boot ----"
+sed -n '/REDACTED-DIAG-BEGIN/,/REDACTED-DIAG-END/p' "$OUT/serial-ui.log" | tr -d '\r' | cut -c1-200
 if [ "$fail" -ne 0 ]; then
     for log in proof ui; do
         echo "---- last 120 lines of serial-$log.log ----"

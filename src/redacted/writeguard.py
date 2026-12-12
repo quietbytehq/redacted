@@ -29,6 +29,9 @@ from .devices import Device, Role
 BLKROSET = 0x125D
 BLKROGET = 0x125E
 REFUSED = {errno.EPERM, errno.EACCES, errno.EROFS}
+# No medium in the drive (empty floppy, card reader, virtual media slot): nothing
+# can be written to it. If a medium is inserted later, udev locks it on arrival.
+NO_MEDIUM = {errno.ENXIO, errno.ENOMEDIUM}
 STATE_DIR = Path("/run/redacted")
 
 
@@ -84,11 +87,15 @@ def self_test(path: str, ops: BlockOps | None = None) -> TestResult:
         if not ops.get_ro(path):
             return TestResult(path, False, "flag", "kernel reports the device writable")
     except OSError as exc:
+        if exc.errno in NO_MEDIUM:
+            return TestResult(path, True, "nomedium", "no medium in the drive (nothing to write to)")
         return TestResult(path, False, "error", f"cannot read ro flag: {exc.strerror}")
 
     try:
         fd = ops.open_write(path)
     except OSError as exc:
+        if exc.errno in NO_MEDIUM:
+            return TestResult(path, True, "nomedium", "no medium in the drive (nothing to write to)")
         if exc.errno in REFUSED:
             return TestResult(path, True, "open", f"open for write refused ({errno.errorcode[exc.errno]})")
         return TestResult(path, False, "error", f"unexpected open error: {exc.strerror}")

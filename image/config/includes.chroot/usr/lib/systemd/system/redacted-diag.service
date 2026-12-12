@@ -1,0 +1,14 @@
+[Unit]
+Description=Redacted boot diagnostics to the console (boot option redacted.diag=1)
+ConditionKernelCommandLine=redacted.diag=1
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/bin/sh -c 'sleep 100; echo "REDACTED-DIAG-BEGIN"; echo "--- text on tty1 ---"; fold -w 160 /dev/vcs1 | grep -v "^ *$" | tail -n 25; echo "--- getty@tty1 / login ---"; journalctl -b --no-pager -o short-monotonic -u getty@tty1 -t login -t agetty -t redacted -t kernel -g "tty1|login|redacted|cage|seat|drm" | tail -n 40; echo "--- processes ---"; ps -eo pid,tty,comm | grep -E "tty1|cage|foot|python|bash|login" ; echo "REDACTED-DIAG-END"'
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/console
+
+[Install]
+WantedBy=multi-user.target
