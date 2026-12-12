@@ -93,6 +93,14 @@ else
     echo "  FAIL  the main screen never started Redacted"; fail=1
 fi
 if grep -aq "Authentication failure" "$OUT/serial-ui.log"; then echo "  FAIL  a console login failed"; fail=1; fi
+if grep -aq "redacted: full-colour console failed" "$OUT/serial-ui.log"; then
+    echo "  FAIL  the full-colour console failed and fell back to plain"; fail=1
+elif sed -n '/--- processes ---/,/REDACTED-DIAG-END/p' "$OUT/serial-ui.log" | grep -aqE '\bcage\b' \
+     && sed -n '/--- processes ---/,/REDACTED-DIAG-END/p' "$OUT/serial-ui.log" | grep -aqE '\bfoot\b'; then
+    echo "  ok    the full-colour console (cage + foot) is running"
+else
+    echo "  FAIL  the full-colour console is not running"; fail=1
+fi
 echo "---- main screen diagnostics from the normal boot ----"
 sed -n '/REDACTED-DIAG-BEGIN/,/REDACTED-DIAG-END/p' "$OUT/serial-ui.log" | tr -d '\r' | cut -c1-200
 if [ "$fail" -ne 0 ]; then
