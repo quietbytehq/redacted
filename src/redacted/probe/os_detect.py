@@ -45,6 +45,9 @@ def dpkg_version(root: Path, package: str) -> str | None:
 
 def read_windows_version(hive: Path) -> dict[str, object]:
     """Read CurrentVersion from a SOFTWARE hive with hivex (opened read-only)."""
+    with open(hive, "rb") as f:
+        if f.read(4) != b"regf":
+            raise ValueError("not a registry hive (no regf signature)")
     import hivex  # python3-hivex, bundled in the image
 
     h = hivex.Hivex(str(hive))

@@ -55,6 +55,7 @@ echo "Live filesystem:"
 unsquashfs -q -n -d "$W/fs" "$W/iso/live/filesystem.squashfs" \
     etc/systemd/system usr/bin/redacted usr/lib/redacted root/.bash_profile \
     etc/shadow etc/udev/rules.d etc/lvm/lvmlocal.conf etc/mdadm/mdadm.conf etc/network \
+    usr/lib/live lib/live \
     usr/lib/systemd/system/redacted-writeguard.service usr/lib/systemd/system/redacted-proof.service \
     usr/lib/systemd/system/redacted-diag.service \
     usr/share/redacted >/dev/null
@@ -63,6 +64,14 @@ has fs/usr/lib/redacted/src/redacted/writeguard.py "Redacted code"
 has fs/usr/lib/redacted/vendor/textual "bundled Textual"
 has fs/usr/lib/redacted/redacted-console "console script"
 has fs/root/.bash_profile "tty1 autostart"
+has "fs/etc/systemd/system/getty@tty1.service.d/zz-redacted-autologin.conf" "tty1 autologin applied last"
+if find "$W/fs/etc/systemd/system" "$W/fs/usr/lib/systemd/system" -path '*getty@*.service.d/*' -type f \
+        -exec grep -l -- '--autologin' {} + 2>/dev/null | grep -v 'getty@tty1.service.d/zz-redacted-autologin.conf' | grep -q .; then
+    bad "another getty drop-in sets autologin"
+else
+    ok "only tty1 has autologin (root)"
+fi
+[ -d "$W/fs/usr/lib/live/config" ] || [ -d "$W/fs/lib/live/config" ] && bad "live-config is still installed" || ok "live-config removed"
 has fs/etc/udev/rules.d/00-redacted-readonly.rules "udev rule in live system"
 has fs/etc/systemd/system/sysinit.target.wants/redacted-writeguard.service "write-guard service enabled"
 has fs/usr/share/redacted/redacted-logo.svg "logo assets"

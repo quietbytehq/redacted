@@ -86,7 +86,13 @@ fi
 (cd "$SUBJ" && sha256sum ./*.img > "$OUT/after.sha256"; cp before.sha256 "$OUT/")
 rm -rf "$W"
 echo "---- console markers from the normal boot ----"
-grep -a "redacted:" "$OUT/serial-ui.log" | tr -d '\r' | cut -c1-200 || echo "  (none: tty1 login never started Redacted)"
+grep -a "redacted:" "$OUT/serial-ui.log" | tr -d '\r' | cut -c1-200 || true
+if grep -aq "redacted: console login on tty1" "$OUT/serial-ui.log"; then
+    echo "  ok    the main screen logged in and started Redacted"
+else
+    echo "  FAIL  the main screen never started Redacted"; fail=1
+fi
+if grep -aq "Authentication failure" "$OUT/serial-ui.log"; then echo "  FAIL  a console login failed"; fail=1; fi
 echo "---- main screen diagnostics from the normal boot ----"
 sed -n '/REDACTED-DIAG-BEGIN/,/REDACTED-DIAG-END/p' "$OUT/serial-ui.log" | tr -d '\r' | cut -c1-200
 if [ "$fail" -ne 0 ]; then

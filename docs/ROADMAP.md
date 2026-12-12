@@ -9,7 +9,8 @@ Order changed in December 2026: remote review moves ahead of triage, because res
 - [x] Passive probing: hardware, disks, OS (Windows, ESXi, Proxmox, TrueNAS, FreeBSD, macOS, NAS, Linux), virtual disks
 - [x] Local text interface: splash, start screen, briefing, case file, custody log, breach screen
 - [x] Live image: Debian live-build config, safe kernel options on every boot entry, package list, kiosk console, ISO built and verified by GitHub Actions
-- [~] QEMU proof: boot the ISO with synthetic subject disks (NTFS, ext4 in GPT, XFS, encrypted VMFS-like, LUKS), run a full session, fail the build if any disk hash changes (written; first run pending)
+- [x] QEMU proof: boot the ISO with synthetic subject disks (NTFS, ext4 in GPT, XFS, encrypted VMFS-like, LUKS) attached writable, run a full session, fail the build if any disk hash changes (first pass: run 48917143462)
+- [ ] Main screen starts Redacted on boot (fix in progress: live-config autologin removed; the proof now requires it)
 
 ## v0.2: remote review
 

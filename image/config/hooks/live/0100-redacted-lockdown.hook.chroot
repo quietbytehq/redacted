@@ -50,6 +50,15 @@ activation {
 }
 EOF
 
+# live-config is not used: it sets up a default "user" with autologin on every
+# console, which overrode Redacted's tty1 login. Remove it completely.
+if dpkg-query -W live-config >/dev/null 2>&1; then
+    apt-get purge -y live-config live-config-systemd live-config-sysvinit 2>/dev/null || apt-get purge -y live-config
+fi
+rm -f /etc/systemd/system/getty@*.service.d/live-config* /lib/systemd/system/getty@*.service.d/live-config* \
+      /usr/lib/systemd/system/getty@*.service.d/live-config*
+if dpkg-query -W live-config 2>/dev/null | grep -q .; then echo "live-config still installed" >&2; exit 1; fi
+
 # Console: root logs in automatically on tty1 only; the account has no password.
 passwd -l root
 chmod 0755 /usr/bin/redacted /usr/lib/redacted/redacted-console /usr/lib/redacted/proof-session
