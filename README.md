@@ -6,7 +6,9 @@
 
 Boot a compromised machine from Redacted and it never writes to the machine's own disks. It identifies what the machine is, mounts everything read-only, collects evidence onto a separate evidence drive, and lets investigators review it locally or over an isolated network. It works with any operating system: Windows, Linux, VMware ESXi, Proxmox, TrueNAS/FreeBSD, macOS and NAS appliances.
 
-> **Status:** v0.1 in development. No ISO to download yet. See [docs/PLAN-v0.1.md](docs/PLAN-v0.1.md) and the [investigation workflow](docs/WORKFLOW.md).
+> **Status:** v0.1.0: boots, locks every subject disk read-only, identifies the machine and shows the Subject Dossier on screen. Network review, triage and evidence collection come in v0.2 and v0.3 ([roadmap](docs/ROADMAP.md)). See the [investigation workflow](docs/WORKFLOW.md).
+>
+> Every release ISO is built on GitHub Actions and must pass a write-guard proof first: it is booted in QEMU with test disks (NTFS, ext4, XFS, LUKS, an encrypted VMFS-like disk) attached writable, runs a full session, and the build fails if any disk changes by a single byte.
 
 ## Try the interface (demo data, touches no disks)
 

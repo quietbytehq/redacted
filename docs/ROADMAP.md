@@ -2,7 +2,7 @@
 
 Order changed in December 2026: remote review moves ahead of triage, because responders are often remote and want to read the subject's logs (themselves or through an AI agent) as soon as it boots.
 
-## v0.1: boot and see (in progress)
+## v0.1: boot and see (done, v0.1.0)
 
 - [x] Custody log, read-only mount rules, device roles, dossier model
 - [x] Write guard: initramfs, udev and systemd locking; self-test that proves each lock without writing
@@ -10,7 +10,7 @@ Order changed in December 2026: remote review moves ahead of triage, because res
 - [x] Local text interface: splash, start screen, briefing, case file, custody log, breach screen
 - [x] Live image: Debian live-build config, safe kernel options on every boot entry, package list, kiosk console, ISO built and verified by GitHub Actions
 - [x] QEMU proof: boot the ISO with synthetic subject disks (NTFS, ext4 in GPT, XFS, encrypted VMFS-like, LUKS) attached writable, run a full session, fail the build if any disk hash changes (first pass: run 48917143462)
-- [ ] Main screen starts Redacted on boot (fix in progress: live-config autologin removed; the proof now requires it)
+- [x] Main screen starts Redacted on boot, in the full-colour navy console (cage + foot), plain console as fallback
 
 ## v0.2: remote review
 
