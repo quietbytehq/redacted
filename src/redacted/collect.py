@@ -1,0 +1,202 @@
+"""Targeted collection and triage from read-only subject mounts.
+
+Each collector returns (source path, path on the evidence drive) pairs. Only
+files are read; nothing on the subject is opened for writing. Sizes are capped
+so a collection finishes in minutes; full copies are what disk images are for.
+"""
+
+from __future__ import annotations
+
+import fnmatch
+import os
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterator
+
+from .probe import rootfs
+
+MAX_FILE = 512 << 20          # 512 MiB per collected file
+MAX_WALK = 2_000_000          # entries examined per filesystem for notes and timeline
+MAX_DEPTH = 24
+
+RANSOM_NOTE_PATTERNS = [
+    "*readme*.txt", "*read_me*.txt", "*decrypt*", "*restore*files*", "*recover*files*",
+    "how_to_*", "how-to-*", "*_how_to_*", "!!!*", "*ransom*", "*.hta", "*unlock*files*",
+    "*your_files*", "*files_encrypted*", "*instructions*.txt", "*recovery*.txt",
+]
+RANSOM_NOTE_MAX = 1 << 20
+NOT_NOTES = {"readme.txt", "license.txt"}  # too common on their own to report as notes
+
+
+@dataclass
+class Plan:
+    items: list[tuple[Path, str]] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+    def add(self, src: Path, dest: str) -> None:
+        try:
+            if src.is_file() and not src.is_symlink() and src.stat().st_size <= MAX_FILE:
+                self.items.append((src, dest))
+            elif src.is_file():
+                self.notes.append(f"skipped (over {MAX_FILE >> 20} MiB): {dest}")
+        except OSError as exc:
+            self.notes.append(f"unreadable: {dest}: {exc.strerror}")
+
+
+def _walk(root: Path, max_entries: int = MAX_WALK) -> Iterator[tuple[Path, os.stat_result]]:
+    count = 0
+    stack = [(root, 0)]
+    while stack:
+        cur, depth = stack.pop()
+        try:
+            entries = list(os.scandir(cur))
+        except OSError:
+            continue
+        for e in entries:
+            count += 1
+            if count > max_entries:
+                return
+            try:
+                if e.is_dir(follow_symlinks=False):
+                    if depth < MAX_DEPTH:
+                        stack.append((Path(e.path), depth + 1))
+                elif e.is_file(follow_symlinks=False):
+                    yield Path(e.path), e.stat(follow_symlinks=False)
+            except OSError:
+                continue
+
+
+def _add_dir(plan: Plan, root: Path, rel_dir: str, tag: str, pattern: str = "*", recursive: bool = True) -> None:
+    base = rootfs.resolve(root, rel_dir) if not rel_dir.startswith("/") else None
+    if base is None or not base.is_dir():
+        return
+    it = base.rglob(pattern) if recursive else base.glob(pattern)
+    for p in it:
+        if p.is_file() and not p.is_symlink():
+            plan.add(p, f"{tag}/{p.relative_to(root)}")
+
+
+def _ci(root: Path, rel: str) -> Path | None:
+    return rootfs.find_ci(root, rel)
+
+
+# --- per-system collectors -----------------------------------------------------
+
+def esxi(plan: Plan, root: Path, tag: str) -> None:
+    for name in ("boot.cfg", "state.tgz", "local.tgz", "jumpstrt.gz", "imgdb.tgz"):
+        p = rootfs.resolve(root, name)
+        if p and p.is_file():
+            plan.add(p, f"{tag}/{name}")
+    for d in ("log", "var/log", "vmware", "core", "var/core"):
+        _add_dir(plan, root, d, tag)
+    for f in ("etc/vmware/esx.conf", "etc/passwd", "etc/shadow", "etc/ssh/sshd_config",
+              "etc/rc.local.d/local.sh", "etc/ssh/keys-root/authorized_keys", "etc/vmware/hostd/vmInventory.xml"):
+        p = rootfs.resolve(root, f)
+        if p and p.is_file():
+            plan.add(p, f"{tag}/{f}")
+
+
+def vms(plan: Plan, root: Path, tag: str) -> None:
+    """VM configuration and logs on a datastore (not the disk data: image the disk for that)."""
+    small = ("*.vmx", "*.vmxf", "*.vmsd", "*.vmsn", "*.nvram", "vmware*.log", "*.vmx.*", "*.vmdk")
+    for p, st in _walk(root):
+        name = p.name.lower()
+        if any(fnmatch.fnmatch(name, pat) for pat in small):
+            # .vmdk only when it is a small descriptor, never the flat data
+            if name.endswith(".vmdk") and st.st_size > (1 << 20):
+                continue
+            plan.add(p, f"{tag}/{p.relative_to(root)}")
+
+
+def windows(plan: Plan, root: Path, tag: str) -> None:
+    win = _ci(root, "Windows")
+    if win is None:
+        return
+    for rel in ("System32/config/SYSTEM", "System32/config/SOFTWARE", "System32/config/SAM",
+                "System32/config/SECURITY", "System32/config/DEFAULT", "AppCompat/Programs/Amcache.hve"):
+        p = rootfs.find_ci(win, rel)
+        if p:
+            plan.add(p, f"{tag}/{p.relative_to(root)}")
+    for rel, pat in (("System32/winevt/Logs", "*.evtx"), ("Prefetch", "*.pf"), ("System32/Tasks", "*")):
+        d = rootfs.find_ci(win, rel)
+        if d and d.is_dir():
+            for p in d.rglob(pat):
+                if p.is_file():
+                    plan.add(p, f"{tag}/{p.relative_to(root)}")
+    users = _ci(root, "Users")
+    if users and users.is_dir():
+        for u in users.iterdir():
+            for rel in ("NTUSER.DAT", "AppData/Local/Microsoft/Windows/UsrClass.dat",
+                        "AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt"):
+                p = rootfs.find_ci(u, rel)
+                if p:
+                    plan.add(p, f"{tag}/{p.relative_to(root)}")
+
+
+def linux(plan: Plan, root: Path, tag: str) -> None:
+    if not (rootfs.exists(root, "etc/os-release") or rootfs.exists(root, "usr/lib/os-release")):
+        return
+    _add_dir(plan, root, "var/log", tag)
+    for f in ("etc/passwd", "etc/group", "etc/shadow", "etc/crontab", "etc/hosts", "etc/os-release",
+              "etc/ssh/sshd_config", "root/.bash_history", "root/.ssh/authorized_keys"):
+        p = rootfs.resolve(root, f)
+        if p and p.is_file():
+            plan.add(p, f"{tag}/{f}")
+    for d in ("etc/cron.d", "etc/cron.daily", "etc/cron.hourly", "var/spool/cron", "etc/systemd/system"):
+        _add_dir(plan, root, d, tag)
+    home = rootfs.resolve(root, "home")
+    if home and home.is_dir():
+        for u in home.iterdir():
+            for f in (".bash_history", ".ssh/authorized_keys", ".zsh_history"):
+                p = u / f
+                if p.is_file() and not p.is_symlink():
+                    plan.add(p, f"{tag}/{p.relative_to(root)}")
+
+
+# --- triage: ransom notes and the modification timeline ------------------------
+
+@dataclass
+class Triage:
+    notes: list[tuple[Path, os.stat_result]] = field(default_factory=list)
+    hours: Counter = field(default_factory=Counter)        # "YYYY-MM-DD HH:00" -> files modified
+    extensions: Counter = field(default_factory=Counter)
+    files: int = 0
+
+
+def is_ransom_note(name: str) -> bool:
+    n = name.lower()
+    if n in NOT_NOTES:
+        return False
+    return any(fnmatch.fnmatch(n, pat) for pat in RANSOM_NOTE_PATTERNS)
+
+
+def triage(root: Path) -> Triage:
+    t = Triage()
+    for p, st in _walk(root):
+        t.files += 1
+        hour = datetime.fromtimestamp(st.st_mtime, timezone.utc).strftime("%Y-%m-%d %H:00")
+        t.hours[hour] += 1
+        ext = p.suffix.lower()[:16] or "(none)"
+        t.extensions[ext] += 1
+        if st.st_size <= RANSOM_NOTE_MAX and is_ransom_note(p.name):
+            t.notes.append((p, st))
+    return t
+
+
+def busiest(hours: Counter, top: int = 5) -> list[tuple[str, int]]:
+    return hours.most_common(top)
+
+
+def timeline_csv(per_fs: dict[str, Triage]) -> str:
+    rows = ["filesystem,hour_utc,files_modified"]
+    for fs, t in per_fs.items():
+        for hour in sorted(t.hours):
+            rows.append(f"{fs},{hour},{t.hours[hour]}")
+    return "\n".join(rows) + "\n"
+
+
+def safe_tag(device: str) -> str:
+    return re.sub(r"[^A-Za-z0-9_.-]+", "_", device.strip("/").replace("dev/", ""))

@@ -57,3 +57,8 @@ rmdir "$M"
 
 sha256sum ./*.img > before.sha256
 cat before.sha256
+
+# Evidence drive (not a subject: kept in its own folder, not in before.sha256)
+mkdir -p evidence
+truncate -s 1G evidence/evidence.img
+mkfs.ext4 -q -L REDACTED-EV evidence/evidence.img

@@ -28,6 +28,10 @@ cryptsetup-bin
 vmfs-tools
 vmfs6-tools
 
+# Evidence: verified E01 disk images; exFAT evidence drives
+ewf-tools
+exfatprogs
+
 # Full-colour console: a kiosk compositor with one terminal
 cage
 foot

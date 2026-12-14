@@ -45,7 +45,7 @@ jobs:
 
       - name: Write-guard proof in QEMU (fails the build if any subject disk changes)
         run: |
-          sudo apt-get install -y -qq qemu-system-x86 ntfs-3g xfsprogs cryptsetup-bin imagemagick >/dev/null
+          sudo apt-get install -y -qq qemu-system-x86 ntfs-3g xfsprogs cryptsetup-bin imagemagick ewf-tools >/dev/null
           [ -e /dev/kvm ] && sudo chmod 666 /dev/kvm || echo "no KVM: using software emulation"
           sudo sh tests/qemu/make_subjects.sh /tmp/subjects
           sudo sh tests/qemu/run_proof.sh image/redacted-amd64.hybrid.iso /tmp/subjects proof

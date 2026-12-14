@@ -20,9 +20,13 @@ from pathlib import Path
 from typing import Callable
 
 from . import __version__
+from . import collect as C
+from . import imaging
 from .custody import CustodyLog, verify
 from .devices import Device, Role, classify, read_lsblk, subjects
-from .dossier import Dossier
+from .dossier import Confidence, Dossier
+from .evidence import LABEL as EVIDENCE_LABEL
+from .evidence import EvidenceDrive, EvidenceError, candidates
 from .probe import mount_subjects, probe_all
 from .probe import run as run_cmd
 from .writeguard import BlockOps, GuardBreach, lock, verify_all
@@ -54,6 +58,13 @@ class Backend:
         for target in mounts.values():
             subprocess.run(["umount", str(target)], capture_output=True)
 
+    def attach_evidence(self, device: Device, session: "Session") -> EvidenceDrive:
+        return EvidenceDrive.attach(device, session.devices, session.case, session.log, self.ops)
+
+    def image(self, device: str, target: Path, case: str, examiner: str, description: str,
+              progress) -> imaging.ImageResult:
+        return imaging.acquire(device, target, case, examiner, description, progress)
+
 
 class Session:
     def __init__(self, operator: str, case: str, emit: Emit, backend: Backend | None = None,
@@ -68,6 +79,8 @@ class Session:
         self.devices: list[Device] = []
         self.mounts: dict[str, Path] = {}
         self.breach: GuardBreach | None = None
+        self.operator = operator
+        self.evidence: EvidenceDrive | None = None
 
     # --- phases ------------------------------------------------------------
 
@@ -113,7 +126,15 @@ class Session:
             self.log.append("not_mounted", f"{d.path} {d.fstype}: {why}")
             self.emit("warn", f"{d.path:<14} not mounted: {why}")
 
-        self.mounts = self.backend.mounts(self.devices, skipped)
+        # A prepared evidence drive is never mounted or examined as a subject.
+        examined = []
+        for d in self.devices:
+            if d.label.upper() == EVIDENCE_LABEL:
+                self.log.append("evidence_candidate", f"{d.path} labelled {EVIDENCE_LABEL}: not examined")
+                self.emit("ok", f"{d.path:<14} evidence drive candidate ({EVIDENCE_LABEL}), not examined")
+            else:
+                examined.append(d)
+        self.mounts = self.backend.mounts(examined, skipped)
         for dev, target in self.mounts.items():
             self.log.append("mounted_read_only", f"{dev} -> {target}")
             self.emit("ok", f"{dev:<14} mounted read-only")
@@ -127,10 +148,138 @@ class Session:
         self.emit("done", self.dossier.summary())
         return self.dossier
 
+    # --- evidence -------------------------------------------------------------
+
+    def evidence_candidates(self) -> list[Device]:
+        return candidates(self.devices)
+
+    def rescan(self) -> bool:
+        """Re-read devices (e.g. evidence drive plugged in after boot). New disks are
+        subjects until chosen: they are locked and lock-tested like the rest."""
+        ev = [d.path for d in self.devices if d.role is Role.EVIDENCE]
+        known = {d.path for d in self.devices}
+        devices = classify(self.backend.read_devices(), evidence=ev)
+        new = [d for d in devices if d.path not in known]
+        lock(devices, self.backend.ops)
+        try:
+            verify_all([d for d in devices if d.path not in known or d.role is Role.SUBJECT], self.backend.ops)
+        except GuardBreach as exc:
+            self.breach = exc
+            self.log.append("write_guard_breach", str(exc))
+            self.emit("breach", str(exc))
+            return False
+        self.devices = devices
+        if new:
+            self.log.append("devices_added", ", ".join(f"{d.path} {d.label}".strip() for d in new))
+            self.emit("ok", f"new device(s) locked and verified: {', '.join(d.path for d in new)}")
+        return True
+
+    def attach_evidence(self, device: Device) -> EvidenceDrive:
+        self.emit("step", "UNSEALING EVIDENCE DRIVE")
+        drive = self.backend.attach_evidence(device, self)
+        drive.adopt_log(self.log)
+        self.evidence = drive
+        drive.write_text("dossier.json", json.dumps(self.dossier.to_dict(), indent=2), self.log, "dossier_saved")
+        free = drive.free_bytes()
+        self.emit("ok", f"evidence drive {device.path} ready: case folder {drive.case_dir.name}, "
+                        f"{free / 2**30:,.1f} GiB free")
+        return drive
+
+    def collect(self) -> dict[str, int]:
+        """Targeted collection plus triage from every read-only subject mount."""
+        if not self.evidence:
+            raise EvidenceError("choose the evidence drive first")
+        self.emit("step", "COLLECTING ARTIFACTS")
+        counts = {"files": 0, "bytes": 0, "notes": 0, "skipped": 0}
+        per_fs: dict[str, C.Triage] = {}
+        for dev, root in self.mounts.items():
+            tag = C.safe_tag(dev)
+            plan = C.Plan()
+            for collector in (C.esxi, C.vms, C.windows, C.linux):
+                collector(plan, root, tag)
+            seen = set()
+            for src, dest in plan.items:
+                if dest in seen:
+                    continue
+                seen.add(dest)
+                try:
+                    r = self.evidence.copy(src, dest, self.log, f"{dev}:{src.relative_to(root)}")
+                    counts["files"] += 1
+                    counts["bytes"] += r.size
+                except (OSError, EvidenceError) as exc:
+                    counts["skipped"] += 1
+                    self.log.append("collect_failed", f"{dev}:{src.relative_to(root)}: {exc}")
+            for note in plan.notes:
+                counts["skipped"] += 1
+                self.log.append("collect_skipped", note)
+            if plan.items:
+                self.emit("ok", f"{dev:<14} {len(seen)} file(s) collected")
+
+            self.emit("ok", f"{dev:<14} triage: scanning file names and modification times")
+            t = C.triage(root)
+            per_fs[dev] = t
+            for p, _st in t.notes[:200]:
+                try:
+                    self.evidence.copy(p, f"{tag}/ransom-notes/{p.relative_to(root)}", self.log,
+                                       f"{dev}:{p.relative_to(root)}")
+                    counts["notes"] += 1
+                except (OSError, EvidenceError):
+                    pass
+            if t.notes:
+                self.dossier.add("encryption", "ransom_note", f"{len(t.notes)} possible ransom note(s) on {dev}",
+                                 Confidence.MEDIUM, "file names")
+                self.emit("warn", f"{dev:<14} {len(t.notes)} possible ransom note(s) found")
+            top = C.busiest(t.hours, 1)
+            if top:
+                self.dossier.add("note", "busiest_hour", f"{dev}: {top[0][1]} files modified in {top[0][0]} UTC",
+                                 Confidence.MEDIUM, "file modification times")
+
+        self.evidence.write_text("timeline.csv", C.timeline_csv(per_fs), self.log, "timeline_written")
+        self.evidence.write_text("dossier.json", json.dumps(self.dossier.to_dict(), indent=2), self.log,
+                                 "dossier_saved")
+        self.emit("done", f"COLLECTION COMPLETE: {counts['files']} files ({counts['bytes'] / 2**20:,.1f} MiB), "
+                          f"{counts['notes']} ransom note(s), {counts['skipped']} skipped")
+        return counts
+
+    def image(self, device: Device, allow_small_drive: bool = False) -> imaging.ImageResult:
+        """Full E01 image of one subject disk onto the evidence drive."""
+        if not self.evidence:
+            raise EvidenceError("choose the evidence drive first")
+        if device.role is not Role.SUBJECT:
+            raise EvidenceError(f"{device.path} is not a subject disk")
+        free = self.evidence.free_bytes()
+        if free < device.size and not allow_small_drive:
+            raise EvidenceError(f"evidence drive has {free / 2**30:,.1f} GiB free, {device.path} is "
+                                f"{device.size / 2**30:,.1f} GiB; confirm to try anyway (compression may help)")
+        name = C.safe_tag(device.path)
+        target = self.evidence.case_dir / "images" / name / name
+        self.emit("step", f"IMAGING {device.path} ({device.size / 2**30:,.1f} GiB)")
+        self.log.append("image_started", f"{device.path} {device.model} serial {device.serial or 'n/a'} "
+                                         f"-> images/{name}/{name}.E01")
+        last = [-10]
+
+        def progress(pct: int) -> None:
+            if pct >= last[0] + 5 or pct == 100:
+                last[0] = pct
+                self.emit("ok", f"{device.path:<14} imaging {pct}%")
+
+        r = self.backend.image(device.path, target, self.case, self.operator,
+                               f"{device.model or 'disk'} serial {device.serial or 'n/a'}", progress)
+        if r.verified:
+            self.log.append("image_verified", f"{device.path}: {r.detail}",
+                            artifact=f"images/{name}/{name}.E01", artifact_sha256=r.sha256)
+            self.emit("done", f"IMAGE VERIFIED: {device.path} sha256 {r.sha256}")
+        else:
+            self.log.append("image_failed", f"{device.path}: {r.detail}")
+            self.emit("breach", f"IMAGE FAILED: {device.path}: {r.detail}")
+        return r
+
     def close(self) -> None:
         if self.mounts and not self.backend.demo:
             self.backend.unmount(self.mounts)
         self.log.append("session_end", "operator closed the session")
+        if self.evidence and not self.backend.demo:
+            self.evidence.detach(self.log)
 
     def verify_log(self):
         return verify(self.log.path)
@@ -196,6 +345,10 @@ DEMO_LSBLK = {"blockdevices": [
      "model": "PERC H730P Mini", "serial": "6C81F660D2E9", "children": [
         {"name": "sdb1", "path": "/dev/sdb1", "type": "part", "size": 1_200_000_000_000,
          "fstype": "VMFS_volume_member", "label": "SAN-Backups"}]},
+    {"name": "sdd", "path": "/dev/sdd", "type": "disk", "size": 4_000_000_000_000, "rm": False, "tran": "usb",
+     "model": "Evidence SSD", "serial": "EV0001", "children": [
+        {"name": "sdd1", "path": "/dev/sdd1", "type": "part", "size": 4_000_000_000_000,
+         "fstype": "exfat", "label": "REDACTED-EV"}]},
     {"name": "sdc", "path": "/dev/sdc", "type": "disk", "size": 32_000_000_000, "rm": True, "tran": "usb",
      "model": "Redacted Stick", "children": [
         {"name": "sdc1", "path": "/dev/sdc1", "type": "part", "size": 2 << 30, "ro": True,
@@ -227,6 +380,24 @@ def demo_backend(breach: bool = False) -> Backend:
                 if d.role is Role.SUBJECT and d.fstype and d.path not in mounts:
                     on_skip(d, "not included in the demo data")
             return dict(mounts)
+
+        def attach_evidence(self, device, session):
+            # demo: a folder stands in for the drive; nothing is unlocked or mounted
+            classify(session.devices, evidence=[device.path])
+            root = base / "evidence"
+            root.mkdir(exist_ok=True)
+            drive = EvidenceDrive(device, root, session.case)
+            drive.case_dir.mkdir(parents=True, exist_ok=True)
+            session.log.append("evidence_mounted", f"{device.path} -> {root} (DEMO DATA)")
+            return drive
+
+        def image(self, device, target, case, examiner, description, progress):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            Path(f"{target}.E01").write_bytes(b"EVF demo image")
+            for pct in (0, 25, 50, 75, 100):
+                progress(pct)
+            return imaging.ImageResult(device, str(target), "0" * 64, True,
+                                       "demo: no real image was made")
 
     return Demo(
         read_devices=lambda: parse_lsblk(json.dumps(DEMO_LSBLK)),

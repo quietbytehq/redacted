@@ -4,7 +4,17 @@
 # One read-only session, results on the console, then power off.
 udevadm settle --timeout=30 || true
 echo "REDACTED-PROOF-BEGIN"
-/usr/bin/redacted --console --plain --operator "QEMU proof" --case IR-PROOF-0001
+# With a REDACTED-EV drive attached, also collect and image the test disk with serial SUBJ-LUKS.
+EXTRA=""
+EV=$(lsblk -nro PATH,LABEL | awk '$2=="REDACTED-EV" {print $1; exit}')
+if [ -n "$EV" ]; then
+    EXTRA="--collect"
+    IMG=$(lsblk -dnro PATH,SERIAL | awk '$2=="SUBJ-LUKS" {print $1; exit}')
+    [ -n "$IMG" ] && EXTRA="$EXTRA --image $IMG"
+fi
+echo "proof options: ${EXTRA:-none}"
+# shellcheck disable=SC2086
+/usr/bin/redacted --console --plain --operator "QEMU proof" --case IR-PROOF-0001 $EXTRA
 echo "REDACTED-PROOF-SESSION rc=$?"
 lsblk -o NAME,RO,TYPE,SIZE,FSTYPE,MOUNTPOINTS
 echo "global addresses:"; ip -o address show scope global 2>/dev/null || true

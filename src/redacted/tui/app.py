@@ -228,7 +228,8 @@ def dossier_text(d: Dossier, revealed: int | None = None) -> Text:
 
 
 class DossierScreen(Screen):
-    BINDINGS = [Binding("l", "app.switch_screen('custody')", "Custody log"),
+    BINDINGS = [Binding("e", "app.switch_screen('evidence')", "Evidence"),
+                Binding("l", "app.switch_screen('custody')", "Custody log"),
                 Binding("b", "app.switch_screen('briefing')", "Briefing"),
                 Binding("q", "app.quit", "Quit")]
 
@@ -266,6 +267,7 @@ class DossierScreen(Screen):
 
 class CustodyScreen(Screen):
     BINDINGS = [Binding("d", "app.switch_screen('dossier')", "Dossier"),
+                Binding("e", "app.switch_screen('evidence')", "Evidence"),
                 Binding("r", "reload", "Reload / verify"),
                 Binding("q", "app.quit", "Quit")]
 
@@ -314,6 +316,7 @@ class RedactedApp(App):
         self.guard = "pending"
         self.session: Session | None = None
         self.session_done = False
+        self.log_target = "briefing"
 
     def on_mount(self) -> None:
         self.install_screen(BriefingScreen(), "briefing")
@@ -335,7 +338,7 @@ class RedactedApp(App):
         self.call_from_thread(self._on_emit, kind, text)
 
     def _on_emit(self, kind: str, text: str) -> None:
-        self.get_screen("briefing").emit(kind, text)  # type: ignore[attr-defined]
+        self.get_screen(self.log_target).emit(kind, text)  # type: ignore[attr-defined]
 
     def _run(self) -> None:
         assert self.session
@@ -351,9 +354,169 @@ class RedactedApp(App):
         self.guard = "ok"
         self.install_screen(DossierScreen(), "dossier")
         self.install_screen(CustodyScreen(), "custody")
+        self.install_screen(EvidenceScreen(), "evidence")
         self._on_emit("step", "CASE FILE READY. PRESS ENTER TO OPEN")
 
     async def action_quit(self) -> None:
         if self.session:
             self.session.close()
         self.exit()
+
+
+# --- evidence screen -----------------------------------------------------------
+
+from textual.screen import ModalScreen  # noqa: E402
+
+
+class Confirm(ModalScreen[bool]):
+    DEFAULT_CSS = """
+    Confirm { align: center middle; }
+    Confirm > Vertical { width: 80; height: auto; border: heavy $warning; padding: 1 2; background: $surface; }
+    Confirm Horizontal { height: auto; margin-top: 1; }
+    Confirm Button { margin-right: 2; }
+    """
+
+    def __init__(self, text: str, yes: str):
+        super().__init__()
+        self.text, self.yes = text, yes
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static(Text(self.text))
+            with Horizontal():
+                yield Button(self.yes, id="yes", variant="error")
+                yield Button("Cancel", id="no")
+
+    def on_mount(self) -> None:
+        self.query_one("#no", Button).focus()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.dismiss(event.button.id == "yes")
+
+
+def _gib(n: int) -> str:
+    return f"{n / 2**30:,.1f} GiB" if n < 2**40 else f"{n / 2**40:,.2f} TiB"
+
+
+class EvidenceScreen(Screen):
+    BINDINGS = [Binding("d", "back", "Dossier"), Binding("l", "app.switch_screen('custody')", "Custody log")]
+    DEFAULT_CSS = """
+    EvidenceScreen #actions { height: auto; padding: 0 2; }
+    EvidenceScreen #actions Button { width: 100%; margin-top: 1; }
+    EvidenceScreen #intro { padding: 1 2 0 2; }
+    EvidenceScreen #progress { height: 1fr; border: round $secondary; margin: 1 2; padding: 0 1; }
+    """
+
+    def compose(self) -> ComposeResult:
+        yield CaseHeader()
+        yield Static("", id="intro")
+        yield Vertical(id="actions")
+        with VerticalScroll(id="progress"):
+            yield Typewriter(False, id="evlog")
+        yield Footer()
+
+    async def on_mount(self) -> None:
+        self.busy = False
+        await self.refresh_actions()
+
+    def action_back(self) -> None:
+        if not self.busy:
+            self.app.switch_screen("dossier")
+
+    def emit(self, kind: str, text: str) -> None:
+        self.query_one("#evlog", Typewriter).add(kind, text)
+        self.query_one("#progress", VerticalScroll).scroll_end(animate=False)
+
+    async def refresh_actions(self) -> None:
+        app: RedactedApp = self.app  # type: ignore[assignment]
+        s = app.session
+        box = self.query_one("#actions", Vertical)
+        await box.remove_children()
+        intro = self.query_one("#intro", Static)
+        self.actions: dict[str, tuple] = {}
+        if s is None:
+            return
+        if s.evidence is None:
+            cands = s.evidence_candidates()
+            if not cands:
+                intro.update(Text(
+                    "No evidence drive found. Connect a USB disk whose partition is labelled REDACTED-EV,\n"
+                    "then press Rescan. Prepare it on another computer, for example:\n"
+                    "  sudo mkfs.exfat -L REDACTED-EV /dev/sdX1\n"
+                    "Redacted never formats anything and writes only to that drive."))
+            else:
+                intro.update(Text("Choose the evidence drive. Only this drive will be unlocked and written to."))
+            for i, d in enumerate(cands):
+                disk = next((x for x in s.devices if x.path == d.parent), d)
+                label = (f"Use {d.path}  {d.fstype}  {_gib(d.size)}  "
+                         f"{(disk.model or '').strip()} serial {disk.serial or 'n/a'}")
+                self.actions[f"use{i}"] = ("use", d)
+                box.mount(Button(label, id=f"use{i}"))
+            self.actions["rescan"] = ("rescan", None)
+            box.mount(Button("Rescan for drives", id="rescan"))
+            return
+        free = s.evidence.free_bytes()
+        intro.update(Text(f"Evidence drive {s.evidence.device.path}: case folder {s.evidence.case_dir.name}, "
+                          f"{_gib(free)} free. Every file is hashed and logged."))
+        self.actions["collect"] = ("collect", None)
+        box.mount(Button("Collect logs, configs, ransom notes and timeline (minutes)", id="collect"))
+        disks = [d for d in s.devices if d.role.value == "subject" and d.is_whole_disk
+                 and d.type == "disk" and d.size > 0]
+        for i, d in enumerate(disks):
+            warn = "" if free >= d.size else "  (larger than free space)"
+            self.actions[f"img{i}"] = ("image", d)
+            box.mount(Button(f"Image {d.path}  {_gib(d.size)}  {(d.model or '').strip()}{warn}", id=f"img{i}"))
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if self.busy or event.button.id not in self.actions:
+            return
+        kind, dev = self.actions[event.button.id]
+        app: RedactedApp = self.app  # type: ignore[assignment]
+        s = app.session
+        if kind == "rescan":
+            self.run_job(lambda: s.rescan())
+        elif kind == "use":
+            text = (f"Unlock {dev.path} ({dev.label}) and write the case to it?\n\n"
+                    "This is the only disk that will be made writable. Every subject disk stays locked.")
+            self.app.push_screen(Confirm(text, "Use this drive"),
+                                 lambda ok: ok and self.run_job(lambda: s.attach_evidence(dev)))
+        elif kind == "collect":
+            self.run_job(lambda: s.collect())
+        elif kind == "image":
+            free = s.evidence.free_bytes()
+            small = free < dev.size
+            text = (f"Make a full E01 image of {dev.path} ({_gib(dev.size)})?\n\n"
+                    "The disk stays locked read-only. Large disks take hours (about 1 hour per 300-500 GiB "
+                    "over USB 3). Do not unplug the evidence drive.")
+            if small:
+                text += (f"\n\nWARNING: only {_gib(free)} free. Compression may make it fit, "
+                         "but encrypted data does not compress.")
+            self.app.push_screen(Confirm(text, "Start imaging"),
+                                 lambda ok: ok and self.run_job(lambda: s.image(dev, allow_small_drive=small)))
+
+    def run_job(self, fn) -> None:
+        self.busy = True
+        for b in self.query("#actions Button"):
+            b.disabled = True
+        app: RedactedApp = self.app  # type: ignore[assignment]
+        app.log_target = "evidence"
+
+        def work():
+            try:
+                fn()
+            except Exception as exc:          # show any failure on screen, never crash the console
+                app.call_from_thread(self.emit, "breach", f"{type(exc).__name__}: {exc}")
+                if app.session:
+                    app.session.log.append("evidence_error", str(exc))
+            app.call_from_thread(self.job_done)
+
+        self.app.run_worker(work, thread=True, exclusive=True)
+
+    async def job_done(self) -> None:
+        app: RedactedApp = self.app  # type: ignore[assignment]
+        if app.session and app.session.breach:
+            app.guard = "breach"
+            app.push_screen(BreachScreen(str(app.session.breach)))
+            return
+        await self.refresh_actions()
+        self.busy = False

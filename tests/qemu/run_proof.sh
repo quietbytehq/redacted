@@ -19,10 +19,16 @@ echo "ISO boot options: $OPTS"
 ACCEL=tcg; [ -w /dev/kvm ] && ACCEL=kvm
 echo "accelerator: $ACCEL"
 DRIVES=""
+n=0
 for img in "$SUBJ"/*.img; do
     # attached writable on purpose: only Redacted's own guard may protect them
-    DRIVES="$DRIVES -drive file=$img,format=raw,if=virtio,cache=none"
+    n=$((n + 1))
+    serial=SUBJ-$(basename "$img" .img | cut -d- -f1 | tr '[:lower:]' '[:upper:]')
+    DRIVES="$DRIVES -drive file=$img,format=raw,if=none,cache=none,id=s$n -device virtio-blk-pci,drive=s$n,serial=$serial"
 done
+if [ -f "$SUBJ/evidence/evidence.img" ]; then
+    DRIVES="$DRIVES -drive file=$SUBJ/evidence/evidence.img,format=raw,if=none,cache=none,id=ev -device virtio-blk-pci,drive=ev,serial=EVIDENCE"
+fi
 
 boot() {  # name extra-options
     name=$1; extra=$2
@@ -76,6 +82,10 @@ else
     echo "  ok    no network interface has an address"
 fi
 check "custody chain verified"           "custody chain: VERIFIED"
+if [ -f "$SUBJ/evidence/evidence.img" ]; then
+    check "artifacts collected"          "COLLECTION COMPLETE"
+    check "test disk imaged and verified" "IMAGE VERIFIED"
+fi
 if grep -q "WRITABLE" "$OUT/proof-session.txt"; then echo "  FAIL  a subject disk tested writable"; fail=1; fi
 echo "---- subject disk hashes ----"
 if (cd "$SUBJ" && sha256sum -c before.sha256); then
@@ -84,6 +94,38 @@ else
     echo "  FAIL  a subject disk changed"; fail=1
 fi
 (cd "$SUBJ" && sha256sum ./*.img > "$OUT/after.sha256"; cp before.sha256 "$OUT/")
+
+# The evidence drive: custody chain, manifest hashes, and the E01 image == the source disk
+if [ -f "$SUBJ/evidence/evidence.img" ]; then
+    echo "---- evidence drive ----"
+    EM=$(mktemp -d)
+    mount -o loop,ro "$SUBJ/evidence/evidence.img" "$EM"
+    CASE="$EM/IR-PROOF-0001"
+    if PYTHONPATH="$HERE/../../src" python3 -c "import sys; from redacted.custody import verify; r=verify(sys.argv[1]); print(r); sys.exit(0 if r.ok else 1)" "$CASE/custody.jsonl"; then
+        echo "  ok    custody log on the evidence drive verifies"
+    else
+        echo "  FAIL  custody log on the evidence drive is broken"; fail=1
+    fi
+    bad=0; rows=0
+    while IFS=, read -r _t _src file _bytes sha; do
+        [ "$file" = file ] && continue
+        rows=$((rows + 1))
+        [ "$(sha256sum "$CASE/$file" | cut -c1-64)" = "$sha" ] || { echo "  FAIL  hash mismatch: $file"; bad=1; }
+    done < "$CASE/manifest.csv"
+    [ "$bad" -eq 0 ] && [ "$rows" -gt 0 ] && echo "  ok    all $rows manifest entries match their files" || fail=1
+    grep -q "ransom-notes/" "$CASE/manifest.csv" && echo "  ok    ransom note collected" || { echo "  FAIL  ransom note not collected"; fail=1; }
+    [ -s "$CASE/timeline.csv" ] && echo "  ok    timeline written" || { echo "  FAIL  no timeline"; fail=1; }
+    E01=$(find "$CASE/images" -name '*.E01' | head -1)
+    want=$(grep 'luks.img' "$SUBJ/before.sha256" | cut -c1-64)
+    got=$(ewfverify -d sha256 "$E01" 2>/dev/null | sed -n 's/^SHA256 hash calculated over data:[[:space:]]*//p' | head -1)
+    if [ -n "$E01" ] && [ "$got" = "$want" ]; then
+        echo "  ok    E01 image verifies and equals the source disk (sha256 $want)"
+    else
+        echo "  FAIL  E01 image missing or differs from the source (want $want, got ${got:-none})"; fail=1
+    fi
+    cp "$CASE/manifest.csv" "$CASE/custody.jsonl" "$OUT/" 2>/dev/null || true
+    umount "$EM"; rmdir "$EM"
+fi
 rm -rf "$W"
 echo "---- console markers from the normal boot ----"
 grep -a "redacted:" "$OUT/serial-ui.log" | tr -d '\r' | cut -c1-200 || true

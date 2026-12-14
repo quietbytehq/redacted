@@ -116,3 +116,43 @@ def test_brand_mark_uses_console_safe_blocks():
     text = brand.mark("#fff", "#fa4c60").plain + brand.lockup("#fff", "#fa4c60", "#fff").plain
     assert set(text) <= set("▄█▀ \nREDACT")
     assert brand.mark("#fff", "#f00").plain.splitlines() == brand.MARK
+
+
+def test_evidence_screen_flow(tmp_path):
+    from redacted.custody import verify
+    from redacted.tui.app import Confirm, EvidenceScreen
+
+    async def wait_idle(app, pilot):
+        for _ in range(200):
+            await pilot.pause(0.05)
+            if not app.get_screen("evidence").busy:
+                return
+
+    async def go():
+        app = RedactedApp("A. Operator", "IR-EV", backend=demo_backend(), case_root=tmp_path, show_splash=False)
+        async with app.run_test(size=(120, 44)) as pilot:
+            await _to_case_file(app, pilot)
+            await pilot.press("enter")
+            await pilot.pause(0.2)
+            await pilot.press("e")
+            await pilot.pause(0.2)
+            scr = app.screen
+            assert isinstance(scr, EvidenceScreen)
+            await pilot.click("#use0")
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, Confirm)
+            await pilot.click("#yes")
+            await wait_idle(app, pilot)
+            assert app.session.evidence is not None
+            await pilot.click("#collect")
+            await wait_idle(app, pilot)
+            assert (app.session.evidence.case_dir / "timeline.csv").exists()
+            await pilot.click("#img1")                      # /dev/sdb
+            await pilot.pause(0.2)
+            assert isinstance(app.screen, Confirm)
+            await pilot.click("#yes")
+            await wait_idle(app, pilot)
+            text = app.screen.query_one("#evlog").done_text.plain
+            assert "IMAGE VERIFIED: /dev/sdb" in text and "COLLECTION COMPLETE" in text
+        assert verify(app.session.log.path).ok
+    asyncio.run(go())

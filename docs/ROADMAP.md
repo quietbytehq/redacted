@@ -12,6 +12,15 @@ Order changed in December 2026: remote review moves ahead of triage, because res
 - [x] QEMU proof: boot the ISO with synthetic subject disks (NTFS, ext4 in GPT, XFS, encrypted VMFS-like, LUKS) attached writable, run a full session, fail the build if any disk hash changes (first pass: run 48917143462)
 - [x] Main screen starts Redacted on boot, in the full-colour navy console (cage + foot), plain console as fallback
 
+## v0.1.1: evidence collection (brought forward, December 2026)
+
+- [x] Evidence drive: only a filesystem labelled REDACTED-EV is ever unlocked; never formats; custody log moves onto it
+- [x] Targeted collection: ESXi logs/config, VM .vmx/vmware.log, Windows hives/event logs, Linux logs/histories/cron; hashed on read and verified after copy; manifest.csv
+- [x] Triage: ransom-note finder, modification timeline (timeline.csv), busiest hour in the dossier
+- [x] Verified E01 disk images with ewfacquire/ewfverify (SHA-256)
+- [x] Evidence screen in the console; --collect/--image in console mode
+- [x] QEMU proof also collects and images, and checks the E01 equals the source disk
+
 ## v0.2: remote review
 
 - Boot-time network prompt: list ports with link state, choose one, enter IP (default `10.77.77.10/24`); also readable from a config file
