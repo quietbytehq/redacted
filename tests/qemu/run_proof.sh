@@ -109,6 +109,7 @@ if [ -f "$SUBJ/evidence/evidence.img" ]; then
     bad=0; rows=0
     while IFS=, read -r _t _src file _bytes sha; do
         [ "$file" = file ] && continue
+        sha=$(printf '%s' "$sha" | tr -d '\r')
         rows=$((rows + 1))
         [ "$(sha256sum "$CASE/$file" | cut -c1-64)" = "$sha" ] || { echo "  FAIL  hash mismatch: $file"; bad=1; }
     done < "$CASE/manifest.csv"

@@ -69,8 +69,7 @@ def main(argv: list[str] | None = None) -> int:
         rc = 0 if ok else 3
         if ok and (args.collect or args.image):
             rc = _evidence(session, args)
-        session.close()
-        result = session.verify_log()
+        result = session.close()
         print(f"custody log: {session.log.path}")
         print(f"custody chain: {'VERIFIED' if result.ok else 'BROKEN'} ({result.entries} entries)"
               + ("" if result.ok else f" at entry {result.bad_seq}: {result.reason}"))

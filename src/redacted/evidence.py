@@ -88,11 +88,12 @@ class EvidenceDrive:
             log.path = dest
             log.append("custody_log_moved", f"custody log continues on the evidence drive: {dest.name}")
 
-    def detach(self, log: CustodyLog, run: Callable[[list[str]], int] | None = None) -> None:
+    def detach(self, log: CustodyLog, run: Callable[[list[str]], int] | None = None, record: bool = True) -> None:
         run = run or (lambda argv: subprocess.run(argv, capture_output=True).returncode)
         os.sync()
-        log.append("evidence_detached", f"{self.device.path} synced and unmounted")
-        os.sync()
+        if record:
+            log.append("evidence_detached", f"{self.device.path} synced and unmounted")
+            os.sync()
         run(["umount", str(self.root)])
 
     # --- space --------------------------------------------------------------
@@ -140,7 +141,7 @@ class EvidenceDrive:
     def _manifest_row(self, source: str, rel: str, size: int, digest: str) -> None:
         new = not self.manifest.exists()
         with open(self.manifest, "a", newline="", encoding="utf-8") as f:
-            w = csv.writer(f)
+            w = csv.writer(f, lineterminator="\n")
             if new:
                 w.writerow(["collected_utc", "source", "file", "bytes", "sha256"])
             w.writerow([datetime.now(timezone.utc).isoformat(timespec="seconds"), source,

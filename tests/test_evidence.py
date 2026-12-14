@@ -154,3 +154,21 @@ def test_session_collect_and_image_demo(tmp_path):
     assert verify(s.log.path).ok and s.log.path.parent == drive.case_dir
     with pytest.raises(EvidenceError):
         s.image(next(d for d in s.devices if d.path == "/dev/sdd"))      # the evidence disk itself
+
+
+def test_manifest_uses_unix_line_endings(tmp_path):
+    src = tmp_path / "f"
+    src.write_text("x")
+    log = CustodyLog(tmp_path / "c.jsonl", "op", "IR")
+    drive = EvidenceDrive(dev("sdb1", LABEL, "exfat"), tmp_path / "ev", "IR")
+    drive.case_dir.mkdir(parents=True)
+    drive.copy(src, "a/f", log, "src:f")
+    assert b"\r" not in drive.manifest.read_bytes()
+
+
+def test_close_verifies_before_detaching(tmp_path):
+    s = Session("op", "IR-C", lambda k, t: None, demo_backend(), case_root=tmp_path)
+    assert s.run()
+    s.attach_evidence(s.evidence_candidates()[0])
+    result = s.close()
+    assert result.ok and result.entries > 3

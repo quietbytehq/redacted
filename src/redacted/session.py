@@ -274,12 +274,18 @@ class Session:
             self.emit("breach", f"IMAGE FAILED: {device.path}: {r.detail}")
         return r
 
-    def close(self) -> None:
+    def close(self):
+        """End the session. Returns the custody verification, taken before the
+        evidence drive is unmounted (the log lives on it by then)."""
         if self.mounts and not self.backend.demo:
             self.backend.unmount(self.mounts)
         self.log.append("session_end", "operator closed the session")
         if self.evidence and not self.backend.demo:
-            self.evidence.detach(self.log)
+            self.log.append("evidence_detached", f"{self.evidence.device.path} synced and unmounted")
+        result = verify(self.log.path)
+        if self.evidence and not self.backend.demo:
+            self.evidence.detach(self.log, record=False)
+        return result
 
     def verify_log(self):
         return verify(self.log.path)
