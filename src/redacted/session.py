@@ -22,8 +22,9 @@ from typing import Callable
 from . import __version__
 from . import collect as C
 from . import imaging
+from . import live as L
 from .custody import CustodyLog, verify
-from .devices import Device, Role, classify, read_lsblk, subjects
+from .devices import Device, Role, classify, live_paths, read_lsblk, subjects
 from .dossier import Confidence, Dossier
 from .evidence import LABEL as EVIDENCE_LABEL
 from .evidence import EvidenceDrive, EvidenceError, candidates
@@ -50,6 +51,9 @@ class Backend:
     sysroot: Path = Path("/")
     mount_base: Path = Path("/run/redacted/subject")
     demo: bool = False
+
+    def running_image(self) -> Path | None:
+        return L.running_image(self.sysroot)
 
     def mounts(self, devices: list[Device], on_skip) -> dict[str, Path]:
         return mount_subjects(devices, self.mount_base, self.mount_runner, on_skip)
@@ -134,6 +138,8 @@ class Session:
                 self.emit("ok", f"{d.path:<14} evidence drive candidate ({EVIDENCE_LABEL}), not examined")
             else:
                 examined.append(d)
+        self._find_boot_medium(examined)
+        examined = [d for d in examined if d.role is Role.SUBJECT]
         self.mounts = self.backend.mounts(examined, skipped)
         for dev, target in self.mounts.items():
             self.log.append("mounted_read_only", f"{dev} -> {target}")
@@ -148,6 +154,34 @@ class Session:
         self.emit("done", self.dossier.summary())
         return self.dossier
 
+    def _find_boot_medium(self, devices: list[Device]) -> None:
+        """Mark the Redacted stick LIVE when its image matches the one running.
+
+        Only ISO 9660 subjects are tried. A match needs the same squashfs size and
+        sampled SHA-256; the stick stays locked read-only either way."""
+        isos = [d for d in devices if d.role is Role.SUBJECT and d.fstype == "iso9660"]
+        running = self.backend.running_image() if isos else None
+        if running is None:
+            return
+        for d in isos:
+            if d.role is not Role.SUBJECT:
+                continue
+            m = self.backend.mounts([d], lambda *_: None)
+            try:
+                match = any(L.same_image(root, running) for root in m.values())
+            finally:
+                self.backend.unmount(m)
+            if match:
+                self.devices = classify(self.devices, evidence=[x.path for x in self.devices
+                                                                if x.role is Role.EVIDENCE],
+                                        live=live_paths(self.devices) + [d.path])
+                root = next(x for x in self.devices if x.path == d.path)
+                while root.parent:
+                    root = next(x for x in self.devices if x.path == root.parent)
+                self.log.append("boot_medium", f"{root.path} {root.model} serial {root.serial or 'n/a'}: "
+                                               "carries the running Redacted image; not examined")
+                self.emit("ok", f"{root.path:<14} Redacted boot stick, not examined")
+
     # --- evidence -------------------------------------------------------------
 
     def evidence_candidates(self) -> list[Device]:
@@ -158,7 +192,7 @@ class Session:
         subjects until chosen: they are locked and lock-tested like the rest."""
         ev = [d.path for d in self.devices if d.role is Role.EVIDENCE]
         known = {d.path for d in self.devices}
-        devices = classify(self.backend.read_devices(), evidence=ev)
+        devices = classify(self.backend.read_devices(), evidence=ev, live=live_paths(self.devices))
         new = [d for d in devices if d.path not in known]
         lock(devices, self.backend.ops)
         try:
@@ -198,6 +232,9 @@ class Session:
             for collector in (C.esxi, C.vms, C.windows, C.linux):
                 collector(plan, root, tag)
             seen = set()
+            if plan.items:
+                total = len({d for _, d in plan.items})
+                self.emit("ok", f"{dev:<14} copying {total} file(s)")
             for src, dest in plan.items:
                 if dest in seen:
                     continue
@@ -216,7 +253,8 @@ class Session:
                 self.emit("ok", f"{dev:<14} {len(seen)} file(s) collected")
 
             self.emit("ok", f"{dev:<14} triage: scanning file names and modification times")
-            t = C.triage(root)
+            t = C.triage(root, progress=lambda n, dev=dev: self.emit("ok", f"{dev:<14} ... {n:,} files scanned"))
+            self.emit("ok", f"{dev:<14} triage done: {t.files:,} files scanned")
             per_fs[dev] = t
             for p, _st in t.notes[:200]:
                 try:
@@ -226,9 +264,11 @@ class Session:
                 except (OSError, EvidenceError):
                     pass
             if t.notes:
-                self.dossier.add("encryption", "ransom_note", f"{len(t.notes)} possible ransom note(s) on {dev}",
-                                 Confidence.MEDIUM, "file names")
-                self.emit("warn", f"{dev:<14} {len(t.notes)} possible ransom note(s) found")
+                names = ", ".join(f"{n} x{c}" for n, c in t.note_names())
+                self.dossier.add("encryption", "ransom_note",
+                                 f"{len(t.notes)} ransom note(s) on {dev}: {names}",
+                                 Confidence.HIGH, "file name and ransom wording in the text")
+                self.emit("warn", f"{dev:<14} {len(t.notes)} RANSOM NOTE(S) FOUND: {names}")
             top = C.busiest(t.hours, 1)
             if top:
                 self.dossier.add("note", "busiest_hour", f"{dev}: {top[0][1]} files modified in {top[0][0]} UTC",
@@ -389,7 +429,7 @@ def demo_backend(breach: bool = False) -> Backend:
 
         def attach_evidence(self, device, session):
             # demo: a folder stands in for the drive; nothing is unlocked or mounted
-            classify(session.devices, evidence=[device.path])
+            classify(session.devices, evidence=[device.path], live=live_paths(session.devices))
             root = base / "evidence"
             root.mkdir(exist_ok=True)
             drive = EvidenceDrive(device, root, session.case)

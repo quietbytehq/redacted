@@ -67,7 +67,7 @@ class EvidenceDrive:
         if device.role is Role.LIVE:
             raise EvidenceError("the boot medium cannot be the evidence drive")
         run = run or (lambda argv: subprocess.run(argv, capture_output=True).returncode)
-        classify(devices, evidence=[device.path])
+        classify(devices, evidence=[device.path], live=[d.path for d in devices if d.role is Role.LIVE])
         unlocked = unlock_evidence(device, devices, ops, state_dir)
         log.append("evidence_unlocked", f"{device.path} ({device.model or 'unknown model'}, "
                                        f"serial {device.serial or 'n/a'}): unlocked {', '.join(unlocked)}")

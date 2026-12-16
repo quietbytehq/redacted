@@ -22,13 +22,22 @@ MAX_FILE = 512 << 20          # 512 MiB per collected file
 MAX_WALK = 2_000_000          # entries examined per filesystem for notes and timeline
 MAX_DEPTH = 24
 
-RANSOM_NOTE_PATTERNS = [
-    "*readme*.txt", "*read_me*.txt", "*decrypt*", "*restore*files*", "*recover*files*",
-    "how_to_*", "how-to-*", "*_how_to_*", "!!!*", "*ransom*", "*.hta", "*unlock*files*",
-    "*your_files*", "*files_encrypted*", "*instructions*.txt", "*recovery*.txt",
-]
+# A ransom note is reported only when BOTH its name and its text look like one.
+# Names are matched broadly (many families just use README.txt); the text must
+# talk about encryption AND give a way to pay or make contact. Ordinary readme,
+# licence, icon and Windows component files fail the text test.
+NOTE_NAME_HINTS = ("readme", "read_me", "read-me", "decrypt", "restore", "recover", "how_to", "how-to",
+                   "!!!", "ransom", "instruction", "your_files", "your-files", "encrypted", "unlock",
+                   "attention", "important", "help_", "info")
+NOTE_EXTENSIONS = {".txt", ".html", ".htm", ".hta", ".rtf", ""}
+NOTE_ENCRYPTION = ("encrypt", "decrypt", "crypted", "locked your", "been locked")
+NOTE_VICTIM = ("your files", "your data", "your network", "your company", "your servers", "your systems",
+               "your documents", "all your", "been encrypted", "were encrypted", "are encrypted")
+NOTE_CONTACT = ("bitcoin", " btc", "monero", " xmr", ".onion", "tor browser", "torproject", "private key",
+                "decryption key", "decryptor", "decrypt tool", "contact us", "write to us", "our email",
+                "leak", "publish", "unique id", "personal id", "your id", "ransom", "pay ")
 RANSOM_NOTE_MAX = 1 << 20
-NOT_NOTES = {"readme.txt", "license.txt"}  # too common on their own to report as notes
+NOTE_READ = 64 << 10
 
 
 @dataclass
@@ -158,6 +167,44 @@ def linux(plan: Plan, root: Path, tag: str) -> None:
 
 # --- triage: ransom notes and the modification timeline ------------------------
 
+def note_name_candidate(name: str) -> bool:
+    n = name.lower()
+    if Path(n).suffix not in NOTE_EXTENSIONS:
+        return False
+    return any(h in n for h in NOTE_NAME_HINTS)
+
+
+def _decode(raw: bytes) -> str:
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff") or raw.count(b"\x00") > len(raw) // 4:
+        try:
+            return raw.decode("utf-16", errors="ignore")
+        except UnicodeError:
+            pass
+    return raw.decode("utf-8", errors="ignore")
+
+
+def note_text_matches(text: str) -> bool:
+    t = " " + " ".join(text.lower().split())
+    return (any(k in t for k in NOTE_ENCRYPTION) and any(k in t for k in NOTE_VICTIM)
+            and any(k in t for k in NOTE_CONTACT))
+
+
+def is_ransom_note(path: Path, size: int | None = None) -> bool:
+    """Name hint plus ransom wording in the first 64 KiB. Reads, never writes."""
+    if not note_name_candidate(path.name):
+        return False
+    try:
+        if size is None:
+            size = path.stat().st_size
+        if size == 0 or size > RANSOM_NOTE_MAX:
+            return False
+        with open(path, "rb") as f:
+            raw = f.read(NOTE_READ)
+    except OSError:
+        return False
+    return note_text_matches(_decode(raw))
+
+
 @dataclass
 class Triage:
     notes: list[tuple[Path, os.stat_result]] = field(default_factory=list)
@@ -165,23 +212,21 @@ class Triage:
     extensions: Counter = field(default_factory=Counter)
     files: int = 0
 
-
-def is_ransom_note(name: str) -> bool:
-    n = name.lower()
-    if n in NOT_NOTES:
-        return False
-    return any(fnmatch.fnmatch(n, pat) for pat in RANSOM_NOTE_PATTERNS)
+    def note_names(self, top: int = 3) -> list[tuple[str, int]]:
+        return Counter(p.name for p, _ in self.notes).most_common(top)
 
 
-def triage(root: Path) -> Triage:
+def triage(root: Path, progress=None, every: int = 100_000) -> Triage:
     t = Triage()
     for p, st in _walk(root):
         t.files += 1
+        if progress and t.files % every == 0:
+            progress(t.files)
         hour = datetime.fromtimestamp(st.st_mtime, timezone.utc).strftime("%Y-%m-%d %H:00")
         t.hours[hour] += 1
         ext = p.suffix.lower()[:16] or "(none)"
         t.extensions[ext] += 1
-        if st.st_size <= RANSOM_NOTE_MAX and is_ransom_note(p.name):
+        if is_ransom_note(p, st.st_size):
             t.notes.append((p, st))
     return t
 

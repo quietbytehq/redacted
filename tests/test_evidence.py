@@ -80,7 +80,7 @@ def test_collectors_and_triage(tmp_path):
     for rel, data in {"boot.cfg": "build=6.7.0-1\n", "state.tgz": "x", "log/shell.log": "esxcli",
                       "vm1/vm1.vmx": 'displayName = "A"', "vm1/vm1.vmdk": "# Disk DescriptorFile",
                       "vm1/vm1-flat.vmdk": "x" * (2 << 20), "vm1/vmware.log": "log",
-                      "vm1/HOW_TO_DECRYPT.txt": "pay", "Docs/report.docx.locked": "zz",
+                      "vm1/HOW_TO_DECRYPT.txt": "Your files are encrypted. Pay in Bitcoin for the decryptor.", "Docs/report.docx.locked": "zz",
                       "Docs/README.txt": "normal readme"}.items():
         p = root / rel
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -172,3 +172,35 @@ def test_close_verifies_before_detaching(tmp_path):
     s.attach_evidence(s.evidence_candidates()[0])
     result = s.close()
     assert result.ok and result.entries > 3
+
+
+NOTE = "!!! ALL YOUR FILES HAVE BEEN ENCRYPTED !!!\nTo buy the decryptor visit http://abc.onion and enter your personal ID."
+
+
+def test_ransom_notes_need_ransom_wording(tmp_path):
+    """Names alone are not enough: the laptop test found 435 harmless matches."""
+    real = {"akira_readme.txt": NOTE, "README.txt": NOTE, "how_to_restore.html": f"<p>{NOTE}</p>",
+            "info.hta": NOTE, "RECOVER-abcde-FILES.txt": NOTE,
+            "README-utf16.txt": NOTE.encode("utf-16")}
+    decoys = {"README_en.txt": "Hyphenation dictionary for English, LGPL.",
+              "_readme.txt": "CLDR unit test data. See LICENSE.",
+              "document-edit-decrypt.svg": NOTE,                       # wrong type
+              "gmreadme.txt": "General MIDI instrument set readme.",
+              "NetIPsecMainModeCryptoSet.cmdletDefinition.cdxml": "<x/>",
+              "how_to_play.md": "Press space to jump.",
+              "gnupg-README.txt": "GnuPG can encrypt and decrypt files with your private key.",
+              "readme-empty.txt": ""}
+    for name, data in {**real, **decoys}.items():
+        p = tmp_path / name
+        p.write_bytes(data if isinstance(data, bytes) else data.encode())
+    t = C.triage(tmp_path)
+    assert sorted(p.name for p, _ in t.notes) == sorted(real)
+    assert t.note_names()[0][1] == 1
+
+
+def test_triage_progress(tmp_path):
+    for i in range(25):
+        (tmp_path / f"f{i}").write_text("x")
+    seen = []
+    t = C.triage(tmp_path, progress=seen.append, every=10)
+    assert t.files == 25 and seen == [10, 20]

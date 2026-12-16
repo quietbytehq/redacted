@@ -94,22 +94,26 @@ def _root_of(dev: Device, by_path: dict[str, Device]) -> Device:
     return dev
 
 
-def classify(devices: list[Device], evidence: Iterable[str] = ()) -> list[Device]:
-    """Assign a role to every device. Mutates and returns the list."""
+def classify(devices: list[Device], evidence: Iterable[str] = (), live: Iterable[str] = ()) -> list[Device]:
+    """Assign a role to every device. Mutates and returns the list.
+
+    ``live`` names devices already proven to be the boot medium (see
+    ``live.same_image``); they keep the LIVE role across rescans.
+    """
     by_path = {d.path: d for d in devices}
     evidence_roots = {_root_of(by_path[p], by_path).path for p in evidence if p in by_path}
     live_roots = {
         _root_of(d, by_path).path
         for d in devices
         if any(m in LIVE_MOUNTS for m in d.mountpoints)
-    }
+    } | {_root_of(by_path[p], by_path).path for p in live if p in by_path}
     overlap = live_roots & evidence_roots
     if overlap:
         raise ValueError(f"evidence drive cannot be the live medium: {sorted(overlap)}")
 
-    # With `toram` the image is copied to RAM and the boot stick may no longer
-    # be mounted; it then falls through to SUBJECT and is locked read-only,
-    # which is harmless. An optical drive that is not the live medium (sr*)
+    # With `toram` the image is copied to RAM and the boot stick is no longer
+    # mounted; it falls through to SUBJECT (locked read-only) until the session
+    # proves it is the boot medium by comparing images. An optical drive that is not the live medium (sr*)
     # is also a subject.
     for d in devices:
         root = _root_of(d, by_path).path
@@ -122,6 +126,10 @@ def classify(devices: list[Device], evidence: Iterable[str] = ()) -> list[Device
         else:
             d.role = Role.SUBJECT
     return devices
+
+
+def live_paths(devices: list[Device]) -> list[str]:
+    return [d.path for d in devices if d.role is Role.LIVE]
 
 
 def subjects(devices: list[Device]) -> list[Device]:

@@ -14,7 +14,10 @@ mkntfs -F -Q -q -L WINDOWS windows-ntfs.img 2>/dev/null   # warnings about Windo
 ntfs-3g windows-ntfs.img "$M"
 mkdir -p "$M/Windows/System32/config" "$M/Users/Public/Documents"
 head -c 8192 /dev/urandom > "$M/Windows/System32/config/SOFTWARE"
-printf 'Your files are encrypted. (synthetic test note)\n' > "$M/Users/Public/Documents/README_RESTORE.txt"
+printf 'All your files have been encrypted. To get the decryptor, contact us at example.onion with your personal ID. (synthetic test note)\n' > "$M/Users/Public/Documents/README_RESTORE.txt"
+# decoys that must NOT be reported: ordinary readmes and "decrypt" in a file name
+printf 'Hyphenation patterns for English. See LICENSE.\n' > "$M/Users/Public/Documents/README_en.txt"
+printf '<svg xmlns="http://www.w3.org/2000/svg"/>\n' > "$M/Users/Public/Documents/document-edit-decrypt.svg"
 head -c 65536 /dev/urandom > "$M/Users/Public/Documents/report.docx.locked"
 umount "$M"
 

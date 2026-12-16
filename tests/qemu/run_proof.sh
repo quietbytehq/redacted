@@ -114,7 +114,12 @@ if [ -f "$SUBJ/evidence/evidence.img" ]; then
         [ "$(sha256sum "$CASE/$file" | cut -c1-64)" = "$sha" ] || { echo "  FAIL  hash mismatch: $file"; bad=1; }
     done < "$CASE/manifest.csv"
     [ "$bad" -eq 0 ] && [ "$rows" -gt 0 ] && echo "  ok    all $rows manifest entries match their files" || fail=1
-    grep -q "ransom-notes/" "$CASE/manifest.csv" && echo "  ok    ransom note collected" || { echo "  FAIL  ransom note not collected"; fail=1; }
+    grep -q "ransom-notes/.*README_RESTORE.txt" "$CASE/manifest.csv" && echo "  ok    ransom note collected" || { echo "  FAIL  ransom note not collected"; fail=1; }
+    if grep -q -e "ransom-notes/.*README_en.txt" -e "ransom-notes/.*decrypt.svg" "$CASE/manifest.csv"; then
+        echo "  FAIL  harmless decoy reported as a ransom note"; fail=1
+    else
+        echo "  ok    decoys (README_en.txt, *decrypt*.svg) not reported"
+    fi
     [ -s "$CASE/timeline.csv" ] && echo "  ok    timeline written" || { echo "  FAIL  no timeline"; fail=1; }
     E01=$(find "$CASE/images" -name '*.E01' | head -1)
     want=$(grep 'luks.img' "$SUBJ/before.sha256" | cut -c1-64)

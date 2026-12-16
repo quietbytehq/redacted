@@ -22,7 +22,7 @@ collection takes minutes, a full disk image about 1 hour per 300–500 GiB over 
 2. **Decide on memory.** If the server is still running and memory matters, capture it first with another tool; Redacted works on a powered-off machine.
 3. **Shut the server down** (or power it off if the attack may still be running), and **unplug its network cables**.
 4. **Attach Redacted**: plug in the USB stick, or in iDRAC: Virtual Console → Virtual Media → Map CD/DVD → the ISO.
-5. **Plug in the evidence drive** (now, or later and press Rescan).
+5. **Do not plug in the evidence drive yet.** On some machines two USB sticks at power-on stop the boot ("Unable to find a medium containing a live file system"). Plug it in once the Redacted case file is on screen (step 11 lists it; choose Rescan if it is not there).
 6. **Boot from it**: F11 (Dell boot menu) → the USB stick or Virtual CD. Choose the first entry, *Live system*.
 7. Wait for the Quiet Byte splash, read the disclaimer, press any key.
 8. **Enter your name and the case number**, choose *I am authorised, begin*.
