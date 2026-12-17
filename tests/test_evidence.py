@@ -204,3 +204,14 @@ def test_triage_progress(tmp_path):
     seen = []
     t = C.triage(tmp_path, progress=seen.append, every=10)
     assert t.files == 25 and seen == [10, 20]
+
+
+def test_small_flat_vmdk_is_never_collected(tmp_path):
+    for rel, data in {"vm/vm.vmdk": "# Disk DescriptorFile\n", "vm/vm-flat.vmdk": "x" * 4096,
+                      "vm/vm-000001-delta.vmdk": "x"}.items():
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(data)
+    plan = C.Plan()
+    C.vms(plan, tmp_path, "t")
+    assert sorted(d for _, d in plan.items) == ["t/vm/vm.vmdk"]

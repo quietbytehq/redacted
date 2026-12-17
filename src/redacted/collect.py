@@ -37,6 +37,7 @@ NOTE_CONTACT = ("bitcoin", " btc", "monero", " xmr", ".onion", "tor browser", "t
                 "decryption key", "decryptor", "decrypt tool", "contact us", "write to us", "our email",
                 "leak", "publish", "unique id", "personal id", "your id", "ransom", "pay ")
 RANSOM_NOTE_MAX = 1 << 20
+DISK_DATA = re.compile(r"(-flat|-delta|-sesparse|-ctk|-rdm|-rdmp|-\d{6})\.vmdk$", re.I)
 NOTE_READ = 64 << 10
 
 
@@ -120,8 +121,8 @@ def vms(plan: Plan, root: Path, tag: str) -> None:
     for p, st in _walk(root):
         name = p.name.lower()
         if any(fnmatch.fnmatch(name, pat) for pat in small):
-            # .vmdk only when it is a small descriptor, never the flat data
-            if name.endswith(".vmdk") and st.st_size > (1 << 20):
+            # .vmdk only when it is a small descriptor, never disk data (however small)
+            if name.endswith(".vmdk") and (st.st_size > (1 << 20) or DISK_DATA.search(name)):
                 continue
             plan.add(p, f"{tag}/{p.relative_to(root)}")
 
