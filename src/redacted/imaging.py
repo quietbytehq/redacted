@@ -55,25 +55,28 @@ def _stream(argv: list[str], on_line: Callable[[str], None]) -> tuple[int, str]:
 
 def acquire(device: str, target: Path, case: str, examiner: str, description: str,
             progress: Callable[[int], None] = lambda pct: None,
-            stream: Callable[..., tuple[int, str]] = _stream) -> ImageResult:
+            stream: Callable[..., tuple[int, str]] = _stream,
+            verify_progress: Callable[[int], None] = lambda pct: None) -> ImageResult:
     target.parent.mkdir(parents=True, exist_ok=True)
-    last = -1
 
-    def on_line(line: str) -> None:
-        nonlocal last
-        m = PROGRESS.search(line)
-        if m and "Status" in line:
-            pct = int(m.group(1))
-            if pct != last:
-                last = pct
-                progress(pct)
+    def watcher(report: Callable[[int], None]) -> Callable[[str], None]:
+        last = [-1]
 
-    rc, out = stream(acquire_argv(device, target, case, examiner, description), on_line)
+        def on_line(line: str) -> None:
+            m = PROGRESS.search(line)
+            if m and "Status" in line:
+                pct = int(m.group(1))
+                if pct != last[0]:
+                    last[0] = pct
+                    report(pct)
+        return on_line
+
+    rc, out = stream(acquire_argv(device, target, case, examiner, description), watcher(progress))
     m = SHA256.search(out)
     if rc != 0 or not m:
         return ImageResult(device, str(target), "", False, f"ewfacquire failed (exit {rc})")
     acquired = m.group(1).lower()
-    rc, vout = stream(verify_argv(target), lambda line: None)
+    rc, vout = stream(verify_argv(target), watcher(verify_progress))
     vm = SHA256.search(vout)
     ok = rc == 0 and vm is not None and vm.group(1).lower() == acquired
     detail = "image verified: hash of the stored data matches the acquisition hash" if ok \

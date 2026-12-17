@@ -52,7 +52,7 @@ t=0
 while kill -0 "$QPID" 2>/dev/null; do
     sleep 10; t=$((t + 10))
     [ $((t % 30)) -eq 0 ] && shot proof "proof-$(printf %03d $t)s"
-    if [ "$t" -ge 900 ]; then echo "proof boot did not finish in 900 s"; kill "$QPID"; break; fi
+    if [ "$t" -ge 1500 ]; then echo "proof boot did not finish in 1500 s"; kill "$QPID"; break; fi
 done
 wait "$QPID" || true
 
@@ -85,6 +85,12 @@ check "custody chain verified"           "custody chain: VERIFIED"
 if [ -f "$SUBJ/evidence/evidence.img" ]; then
     check "artifacts collected"          "COLLECTION COMPLETE"
     check "test disk imaged and verified" "IMAGE VERIFIED"
+fi
+if [ -f "$SUBJ/esxi6-server.img" ]; then
+    check "real VMFS 5 datastore opened read-only"   "VMFS 5 datastore 'vmfs5' opened read-only"
+    check "ESXi 6.7 identified from FAT bootbank and logs" "VMware ESXi 6.7.0"
+    check "datastore surveyed (VMs and disks checked)" "disk(s) checked"
+    check "damaged datastore falls back to a raw scan" "raw scan done"
 fi
 if grep -q "WRITABLE" "$OUT/proof-session.txt"; then echo "  FAIL  a subject disk tested writable"; fail=1; fi
 echo "---- subject disk hashes ----"
@@ -121,6 +127,25 @@ if [ -f "$SUBJ/evidence/evidence.img" ]; then
         echo "  ok    decoys (README_en.txt, *decrypt*.svg) not reported"
     fi
     [ -s "$CASE/timeline.csv" ] && echo "  ok    timeline written" || { echo "  FAIL  no timeline"; fail=1; }
+    if [ -f "$SUBJ/esxi6-server.img" ]; then
+        grep -q "/normal.vmdk," "$CASE/manifest.csv" && echo "  ok    VM descriptor collected from the VMFS datastore" \
+            || { echo "  FAIL  nothing collected from the VMFS datastore"; fail=1; }
+        if grep -q -- "-flat.vmdk," "$CASE/manifest.csv"; then
+            echo "  FAIL  VM disk data was copied (only configs and logs may be)"; fail=1
+        else
+            echo "  ok    no VM disk data copied"
+        fi
+        ls "$CASE"/datastore-*.csv >/dev/null 2>&1 && echo "  ok    datastore inventory written" \
+            || { echo "  FAIL  no datastore inventory"; fail=1; }
+        if grep -q "DC01-flat.vmdk.akira" "$CASE"/raw-scan-*.txt 2>/dev/null && grep -q "onion" "$CASE"/raw-scan-*.txt; then
+            echo "  ok    raw scan found the renamed VM file and the ransom note text"
+        else
+            echo "  FAIL  raw scan report missing or incomplete"; fail=1
+        fi
+        grep -q "BOOT.CFG\|boot.cfg" "$CASE/manifest.csv" && echo "  ok    bootbank boot.cfg collected (FAT upper case)" \
+            || { echo "  FAIL  bootbank boot.cfg not collected"; fail=1; }
+        cp "$CASE"/datastore-*.csv "$CASE"/raw-scan-*.txt "$OUT/" 2>/dev/null || true
+    fi
     E01=$(find "$CASE/images" -name '*.E01' | head -1)
     want=$(grep 'luks.img' "$SUBJ/before.sha256" | cut -c1-64)
     got=$(ewfverify -d sha256 "$E01" 2>/dev/null | sed -n 's/^SHA256 hash calculated over data:[[:space:]]*//p' | head -1)

@@ -21,7 +21,26 @@ Order changed in December 2026: remote review moves ahead of triage, because res
 - [x] Evidence screen in the console; --collect/--image in console mode
 - [x] QEMU proof also collects and images, and checks the E01 equals the source disk
 
-## v0.2: remote review
+## v0.1.2: field fixes (December 2026)
+
+- [x] Ransom notes need ransom wording, not just a name (435 false alarms on a normal laptop)
+- [x] The boot stick is recognised after `toram` and not examined
+- [x] Progress lines during collection
+
+## v0.2.0: ESXi datastores (December 2026, after the first field visit)
+
+The first real ESXi 6.x host (Dell R730, PERC H730, one 1.6 TiB VMFS 5 datastore) showed that
+vmfs-tools cannot open a real VMFS 5 datastore and that ESXi on FAT bootbanks was not identified.
+
+- [x] VMFS 5 and 6 read directly from the locked device with Fox-IT's dissect.vmfs (AGPL, bundled unmodified)
+- [x] Datastore survey: every file listed, VMs named, every VM disk sampled for encryption, renamed files flagged
+- [x] Datastore collection: .vmx, vmware.log, snapshot and descriptor files; inventory CSV; ransom notes by content
+- [x] Raw-scan fallback for a datastore no reader can open: VM file names and ransom-note text from raw blocks
+- [x] ESXi 6.x identified from FAT bootbanks (any name case), scratch logs, or the disk layout
+- [x] Imaging and verification show percentage and time left; a running clock while any job works; version on screen
+- [x] Tests and QEMU proof use Fox-IT's real VMFS 5 and 6 sample volumes, an ESXi-style disk and a damaged datastore
+
+## v0.3: remote review
 
 - Boot-time network prompt: list ports with link state, choose one, enter IP (default `10.77.77.10/24`); also readable from a config file
 - No gateway, DNS, DHCP, IPv6, mDNS or LLDP; nftables default-drop in and out, allowing only the investigator address
@@ -30,7 +49,7 @@ Order changed in December 2026: remote review moves ahead of triage, because res
 - Read-only access for AI agents: the same menu with machine-readable output, so an agent on the investigator laptop can read and analyse
 - Log viewers: ESXi (hostd, vpxa, vmkernel, shell, auth, persistent scratch), Windows event logs (python-evtx), Linux journal, auth.log, wtmp
 
-## v0.3: triage and evidence
+## v0.4: triage and evidence
 
 - Ransom-note finder, file census with entropy sampling, known ransomware extensions
 - Encryption timeline: when mass modification started and ended
@@ -38,12 +57,12 @@ Order changed in December 2026: remote review moves ahead of triage, because res
 - Evidence drive: choose and unlock only that disk; collected artifacts hashed and logged
 - Case report (HTML, PDF); AI briefing pack export with personal data masked; plaso timeline
 
-## v0.4: imaging and IOCs
+## v0.5: imaging and IOCs
 
 - Imaging mode (ewfacquire, dc3dd, ddrescue) with hash verification, behind a confirmation
 - YARA rules and hash lists loaded from the evidence drive
 
-## v0.5: coverage and polish
+## v0.6: coverage and polish
 
 - More filesystems (APFS, ReFS, wider ZFS) and OS detectors
 - Documentation: iDRAC virtual media, writing the USB stick (Burn It!), investigator laptop setup

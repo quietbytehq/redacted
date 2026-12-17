@@ -17,3 +17,11 @@ The Redacted live image bundles third-party software (Debian packages and
 forensic tools such as The Sleuth Kit, libewf, hivex, YARA and vmfs-tools).
 Each keeps its own licence. A full list is generated with every release in
 the image's licence manifest.
+
+The image also bundles Fox-IT's Dissect VMFS reader, unmodified, to read
+VMware VMFS 5 and 6 datastores:
+  dissect.vmfs 3.13     AGPL-3.0-or-later  https://github.com/fox-it/dissect.vmfs
+  dissect.cstruct 4.7   Apache-2.0         https://github.com/fox-it/dissect.cstruct
+  dissect.util 3.24     Apache-2.0         https://github.com/fox-it/dissect.util
+Copyright Fox-IT B.V. (part of NCC Group). Their licence texts are kept in
+/usr/lib/redacted/vendor/*.dist-info/. See docs/THIRD-PARTY.md.

@@ -62,6 +62,8 @@ unsquashfs -q -n -d "$W/fs" "$W/iso/live/filesystem.squashfs" \
 has fs/usr/bin/redacted "launcher"
 has fs/usr/lib/redacted/src/redacted/writeguard.py "Redacted code"
 has fs/usr/lib/redacted/vendor/textual "bundled Textual"
+has fs/usr/lib/redacted/vendor/dissect/vmfs "bundled VMFS reader (dissect.vmfs)"
+has fs/usr/lib/redacted/src/redacted/datastore.py "datastore module"
 has fs/usr/lib/redacted/redacted-console "console script"
 has fs/root/.bash_profile "tty1 autostart"
 has "fs/etc/systemd/system/getty@tty1.service.d/zz-redacted-autologin.conf" "tty1 autologin applied last"

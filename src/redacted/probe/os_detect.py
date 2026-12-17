@@ -105,24 +105,74 @@ def detect_windows(d: Dossier, root: Path, src: str, reader: Callable = read_win
 
 # ---- VMware ESXi -------------------------------------------------------------
 
+ESXI_VERSION = [
+    re.compile(r"VMware ESXi?\s+(\d+\.\d+\.\d+)\s+build-(\d+)"),
+    re.compile(r"esx-base[_-](\d+\.\d+\.\d+)-[\d.]+\.(\d+)"),
+    re.compile(r"[Vv]ersion[: ]+(\d+\.\d+\.\d+)[, ]+build[- ](\d+)"),
+]
+ESXI_ONLY = ("hostd.log", "vmkernel.log", "vmksummary.log", "vpxa.log", "vmkwarning.log", "shell.log")
+ESXI_LOGS = ("hostd.log", "vmkernel.log", "vmksummary.log", "vpxa.log", "shell.log", "auth.log", "syslog.log")
+
+
+def _ci_text(root: Path, rel: str, limit: int = 1 << 20) -> str | None:
+    p = rootfs.find_ci(root, rel)
+    if p is None or not p.is_file():
+        return None
+    try:
+        with open(p, "rb") as f:
+            return f.read(limit).decode("utf-8", "replace")
+    except OSError:
+        return None
+
+
+def esxi_version(text: str) -> tuple[str, str] | None:
+    for rx in ESXI_VERSION:
+        m = rx.search(text)
+        if m:
+            return m.group(1), m.group(2)
+    return None
+
+
 def detect_esxi(d: Dossier, root: Path, src: str) -> bool:
+    """Bootbank (boot.cfg) or persistent scratch (log/). FAT names are matched case-insensitively."""
     found = False
-    cfg = rootfs.read_text(root, "boot.cfg")
+    cfg = _ci_text(root, "boot.cfg")
     if cfg and ("kernelopt" in cfg or "modules=" in cfg):
         kv = parse_kv(cfg)
         build = kv.get("build", "")
         d.add("os", "name", "VMware ESXi", C.HIGH, f"boot.cfg on {src}")
         if build:
-            ver, _, rest = build.partition("-")
+            ver = build.partition("-")[0]
             d.add("os", "version", ver, C.HIGH, f"boot.cfg build={build} on {src}")
-        if rootfs.exists(root, "state.tgz"):
+        else:
+            v = esxi_version(cfg) or esxi_version(" ".join(cfg.split()))
+            if v:
+                d.add("os", "version", f"{v[0]} build {v[1]}", C.HIGH, f"boot.cfg on {src}")
+            elif rootfs.find_ci(root, "s.v00"):
+                d.add("note", "esxi_bootbank", f"boot.cfg has no build line on {src}; version from logs",
+                      C.MEDIUM, src)
+        if rootfs.find_ci(root, "state.tgz"):
             d.add("note", "esxi_bootbank", f"bootbank with state.tgz on {src}", C.HIGH, src)
         found = True
-    for log in ("hostd.log", "vpxa.log", "vmkernel.log", "shell.log", "auth.log"):
-        if rootfs.exists(root, f"log/{log}"):
-            d.add("note", "esxi_scratch", f"ESXi persistent scratch logs on {src}", C.HIGH, f"log/{log}")
+    logdir = rootfs.find_ci(root, "log")          # scratch keeps logs in /log, not /var/log
+    if logdir and logdir.is_dir() and not rootfs.find_ci(root, "etc/os-release"):
+        names = {p.name.lower(): p for p in logdir.iterdir() if p.is_file()}
+        hits = [n for n in ESXI_LOGS if n in names]
+        if any(n in names for n in ESXI_ONLY):
+            d.add("note", "esxi_scratch", f"ESXi persistent scratch logs on {src}", C.HIGH, f"log/{hits[0]}")
+            if not d.best("os", "name"):
+                d.add("os", "name", "VMware ESXi", C.MEDIUM, f"scratch logs ({', '.join(hits[:3])}) on {src}")
+            for n in ("hostd.log", "vmkernel.log", "vmksummary.log", "syslog.log"):
+                if n in names and not d.best("os", "version"):
+                    try:
+                        with open(names[n], "rb") as f:
+                            text = f.read(4 << 20).decode("utf-8", "replace")
+                    except OSError:
+                        continue
+                    v = esxi_version(text)
+                    if v:
+                        d.add("os", "version", f"{v[0]} build {v[1]}", C.MEDIUM, f"log/{n} on {src}")
             found = True
-            break
     return found
 
 
@@ -245,6 +295,11 @@ def probe(dossier: Dossier, root: Path, device: str) -> str | None:
 def conclude(dossier: Dossier) -> None:
     """Add a fallback finding when no OS was identified."""
     if dossier.best("os", "name"):
+        return
+    esxi_part = any(f.key == "filesystem" and '"ESXi"' in str(f.value) for f in dossier.findings)
+    vmfs = any(f.key in ("datastore", "datastore_contents") for f in dossier.findings)
+    if esxi_part and vmfs:
+        dossier.add("os", "name", "VMware ESXi", C.MEDIUM, "partition labelled ESXi plus a VMFS datastore")
         return
     raid = [f for f in dossier.findings if f.key == "layout" and "md RAID" in str(f.value)]
     if raid:

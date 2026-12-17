@@ -95,12 +95,18 @@ def _ci(root: Path, rel: str) -> Path | None:
 # --- per-system collectors -----------------------------------------------------
 
 def esxi(plan: Plan, root: Path, tag: str) -> None:
-    for name in ("boot.cfg", "state.tgz", "local.tgz", "jumpstrt.gz", "imgdb.tgz"):
-        p = rootfs.resolve(root, name)
-        if p and p.is_file():
-            plan.add(p, f"{tag}/{name}")
-    for d in ("log", "var/log", "vmware", "core", "var/core"):
-        _add_dir(plan, root, d, tag)
+    # Bootbanks are FAT: names may read back in upper case (BOOT.CFG), so match case-insensitively.
+    for name in ("boot.cfg", "state.tgz", "local.tgz", "jumpstrt.gz", "imgdb.tgz", "useropts.gz",
+                 "features.gz"):
+        p = _ci(root, name)
+        if p and p.is_file() and not p.is_symlink():
+            plan.add(p, f"{tag}/{p.relative_to(root)}")
+    for d in ("log", "var/log", "vmware", "core", "var/core", "downloads"):
+        base = _ci(root, d)
+        if base and base.is_dir() and not base.is_symlink():
+            for p in base.rglob("*"):
+                if p.is_file() and not p.is_symlink():
+                    plan.add(p, f"{tag}/{p.relative_to(root)}")
     for f in ("etc/vmware/esx.conf", "etc/passwd", "etc/shadow", "etc/ssh/sshd_config",
               "etc/rc.local.d/local.sh", "etc/ssh/keys-root/authorized_keys", "etc/vmware/hostd/vmInventory.xml"):
         p = rootfs.resolve(root, f)

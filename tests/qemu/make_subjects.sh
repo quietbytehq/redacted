@@ -1,4 +1,5 @@
 #!/bin/sh
+# shellcheck disable=SC2046
 # Create synthetic subject disks for the write-guard proof and record their
 # SHA-256. Run as root on the build host (needs loop devices).
 #   make_subjects.sh OUTDIR
@@ -56,6 +57,43 @@ head -c 64 /dev/urandom > "$M.key"
 cryptsetup luksFormat --batch-mode --type luks2 --pbkdf pbkdf2 --pbkdf-force-iterations 1000 \
     --key-file "$M.key" luks.img
 rm -f "$M.key"
+
+# 6. ESXi 6.x server disk, laid out like the field case: a FAT partition
+#    labelled ESXi, FAT scratch with logs, a real VMFS 5 datastore (Fox-IT
+#    sample) and a FAT bootbank whose names read back in upper case.
+if [ -n "${VMFS_SAMPLES:-}" ] && [ -f "$VMFS_SAMPLES/vmfs5.bin" ]; then
+    DS_SECTORS=$(( $(stat -c %s "$VMFS_SAMPLES/vmfs5.bin") / 512 ))
+    truncate -s $(( (DS_SECTORS + 2048 * 200) * 512 )) esxi6-server.img
+    printf 'label: gpt\nsize=8MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B\nsize=64MiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\nsize=%s, type=AA31E02A-400F-11DB-9590-000C2911D1B8\nsize=64MiB, type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\n' \
+        "$DS_SECTORS" | sfdisk -q esxi6-server.img
+    # shellcheck disable=SC2046  # "offset size" is split into $1 $2 on purpose
+    part() {  # N -> "offset size" in bytes
+        sfdisk -J esxi6-server.img | python3 -c "import json,sys; p=json.load(sys.stdin)['partitiontable']['partitions'][$1-1]; print(p['start']*512, p['size']*512)"
+    }
+    set -- $(part 1); L=$(losetup -f --show -o "$1" --sizelimit "$2" esxi6-server.img); mkfs.vfat -n ESXi "$L" >/dev/null; losetup -d "$L"
+    set -- $(part 2); L=$(losetup -f --show -o "$1" --sizelimit "$2" esxi6-server.img); mkfs.vfat -n SCRATCH "$L" >/dev/null
+    mount "$L" "$M"; mkdir -p "$M/log"
+    printf '2026-12-08T01:00:00Z info hostd[2101] Log for VMware ESXi, pid=2101, version=6.7.0, build=15160138\n2026-12-08T01:00:01Z info hostd[2101] Product: VMware ESXi 6.7.0 build-15160138\n' > "$M/log/hostd.log"
+    printf '2026-12-08T01:12:44Z shell[2201]: esxcli vm process list\n' > "$M/log/shell.log"
+    umount "$M"; losetup -d "$L"
+    set -- $(part 3); dd if="$VMFS_SAMPLES/vmfs5.bin" of=esxi6-server.img bs=4M seek="$1" oflag=seek_bytes conv=notrunc,sparse status=none
+    set -- $(part 4); L=$(losetup -f --show -o "$1" --sizelimit "$2" esxi6-server.img); mkfs.vfat -n BOOTBANK1 "$L" >/dev/null
+    mount -o shortname=winnt "$L" "$M"
+    printf 'bootstate=0\ntitle=Loading VMware ESXi\nkernel=tboot.b00\nkernelopt=no-auto-partition\nmodules=b.b00 --- jumpstrt.gz --- s.v00\n' > "$M/BOOT.CFG"
+    printf '\037\213' > "$M/STATE.TGZ"
+    umount "$M"; losetup -d "$L"
+
+    # 7. A damaged VMFS 5 datastore: the volume header still says VMFS (as
+    #    blkid saw in the field) but the filesystem descriptor is gone, so no
+    #    reader can open it. Redacted must fall back to the raw scan.
+    cp --sparse=always "$VMFS_SAMPLES/vmfs5.bin" vmfs-damaged.img
+    dd if=/dev/zero of=vmfs-damaged.img bs=1M seek=19 count=1 conv=notrunc status=none
+    printf '\000DC01-flat.vmdk.akira\000DC01.vmx\000' | dd of=vmfs-damaged.img bs=1M seek=600 conv=notrunc status=none
+    printf '\000Hi friends! All your files have been encrypted. To get the decryptor contact us at akiral2iz6a7qgd3ayp.onion with your personal ID.\000' \
+        | dd of=vmfs-damaged.img bs=1M seek=900 conv=notrunc status=none
+else
+    echo "VMFS_SAMPLES not set: skipping the ESXi server and damaged-datastore disks"
+fi
 rmdir "$M"
 
 sha256sum ./*.img > before.sha256

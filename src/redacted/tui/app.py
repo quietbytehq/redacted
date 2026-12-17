@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from datetime import datetime
 from typing import TYPE_CHECKING
 
@@ -14,6 +16,7 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import Screen
 from textual.widgets import Button, DataTable, Footer, Input, Label, Static
 
+from .. import __version__
 from ..custody import iter_entries
 from ..dossier import Dossier
 from ..session import Backend, Session, default_case_number
@@ -53,6 +56,7 @@ class CaseHeader(Horizontal):
         meta.append(f"CASE {app.case or '—'}", style="bold")
         meta.append(f"   OPERATOR {app.operator or '—'}")
         meta.append(f"   {now:%Y-%m-%d %H:%M:%S %Z}")
+        meta.append(f"   v{__version__}")
         if app.demo:
             meta.append("   [DEMO DATA]", style="bold reverse")
         self.query_one("#meta", Static).update(meta)
@@ -405,19 +409,34 @@ class EvidenceScreen(Screen):
     EvidenceScreen #actions Button { width: 100%; margin-top: 1; }
     EvidenceScreen #intro { padding: 1 2 0 2; }
     EvidenceScreen #progress { height: 1fr; border: round $secondary; margin: 1 2; padding: 0 1; }
+    EvidenceScreen #working { padding: 0 2; height: 1; text-style: bold; }
     """
 
     def compose(self) -> ComposeResult:
         yield CaseHeader()
         yield Static("", id="intro")
         yield Vertical(id="actions")
+        yield Static("", id="working")
         with VerticalScroll(id="progress"):
             yield Typewriter(False, id="evlog")
         yield Footer()
 
     async def on_mount(self) -> None:
         self.busy = False
+        self.started = 0.0
+        self.set_interval(1.0, self.tick)
         await self.refresh_actions()
+
+    def tick(self) -> None:
+        """A clock that moves while a job runs, so a long step never looks frozen."""
+        line = self.query_one("#working", Static)
+        if not self.busy:
+            line.update("")
+            return
+        secs = int(time.monotonic() - self.started)
+        spin = "|/-\\"[secs % 4]
+        line.update(f"{spin} WORKING  {secs // 3600:d}:{secs // 60 % 60:02d}:{secs % 60:02d} elapsed"
+                    "   do not unplug any drive")
 
     def action_back(self) -> None:
         if not self.busy:
@@ -496,6 +515,8 @@ class EvidenceScreen(Screen):
 
     def run_job(self, fn) -> None:
         self.busy = True
+        self.started = time.monotonic()
+        self.tick()
         for b in self.query("#actions Button"):
             b.disabled = True
         app: RedactedApp = self.app  # type: ignore[assignment]

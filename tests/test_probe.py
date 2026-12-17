@@ -253,3 +253,49 @@ def test_mount_subjects_uses_readonly_plans_and_skips_locked(tmp_path):
     assert set(mounted) == {"/dev/sda1", "/dev/sdc1"}
     assert all("ro" in a[a.index("-o") + 1].split(",") for a in calls)
     assert skipped == ["sdb2"]
+
+
+def test_esxi6_detection_fat_case_and_logs(tmp_path):
+    """Field case: ESXi 6.x, bootbank names upper case on FAT, version only in the logs."""
+    from redacted.dossier import Dossier
+    from redacted.probe import os_detect
+
+    boot = tmp_path / "sdb5"
+    boot.mkdir()
+    (boot / "BOOT.CFG").write_text("bootstate=0\ntitle=Loading VMware ESXi\nkernel=tboot.b00\n"
+                                   "kernelopt=no-auto-partition\nmodules=b.b00 --- jumpstrt.gz --- s.v00\n")
+    (boot / "STATE.TGZ").write_bytes(b"\x1f\x8b")
+    scratch = tmp_path / "sdb2"
+    (scratch / "log").mkdir(parents=True)
+    (scratch / "log" / "hostd.log").write_text("2026-12-08T01:00:00Z info hostd[1] Log for VMware ESXi, "
+                                               "pid=1, version=6.7.0, build=15160138, option=Release\n"
+                                               "Product: VMware ESXi 6.7.0 build-15160138\n")
+    d = Dossier("IR-T")
+    assert os_detect.probe(d, boot, "/dev/sdb5") == "esxi"
+    assert os_detect.probe(d, scratch, "/dev/sdb2") == "esxi"
+    assert d.best("os", "name").value == "VMware ESXi"
+    assert d.best("os", "version").value == "6.7.0 build 15160138"
+    assert "VMware ESXi 6.7.0" in d.summary()
+
+
+def test_linux_auth_log_is_not_esxi(tmp_path):
+    from redacted.dossier import Dossier
+    from redacted.probe import os_detect
+
+    (tmp_path / "etc").mkdir()
+    (tmp_path / "etc/os-release").write_text('NAME="Debian GNU/Linux"\nVERSION_ID="13"\n')
+    (tmp_path / "log").mkdir()
+    (tmp_path / "log/auth.log").write_text("x")
+    d = Dossier("IR-T")
+    assert os_detect.probe(d, tmp_path, "/dev/sda1") != "esxi"
+
+
+def test_esxi_from_layout_when_nothing_mounts():
+    from redacted.dossier import Confidence, Dossier
+    from redacted.probe import os_detect
+
+    d = Dossier("IR-T")
+    d.add("disk", "filesystem", '/dev/sdb1 vfat "ESXi" 0.0 GiB', Confidence.HIGH, "blkid")
+    d.add("disk", "datastore", "/dev/sdb3", Confidence.HIGH, "blkid")
+    os_detect.conclude(d)
+    assert d.best("os", "name").value == "VMware ESXi"

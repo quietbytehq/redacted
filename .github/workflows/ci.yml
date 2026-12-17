@@ -17,12 +17,19 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install pytest==8.3.4 textual==8.2.8
+      - name: VMFS reader (the same pinned wheels as the image)
+        run: |
+          grep --no-group-separator -A1 '^dissect\.' image/requirements-image.txt > "$RUNNER_TEMP/dissect.txt"
+          pip install --require-hashes --no-deps --only-binary=:all: -r "$RUNNER_TEMP/dissect.txt"
+      - name: Real VMFS 5 and VMFS 6 sample volumes (Fox-IT, pinned)
+        run: sh tests/vmfs-samples.sh "$RUNNER_TEMP/vmfs"
       - name: Unit tests (as root, so the real loop-device write-guard test runs)
-        run: sudo env PYTHONPATH=src "$(which python)" -m pytest -v -rs
+        run: sudo env PYTHONPATH=src REDACTED_VMFS_SAMPLES="$RUNNER_TEMP/vmfs" "$(which python)" -m pytest -v -rs
       - name: Lint shell scripts
         run: |
           shellcheck -s sh \
             image/config/includes.chroot/usr/lib/redacted/writeguard.sh \
             image/config/hooks/live/*.hook.chroot \
             image/config/includes.chroot/etc/initramfs-tools/hooks/redacted \
-            image/config/includes.chroot/etc/initramfs-tools/scripts/init-premount/redacted
+            image/config/includes.chroot/etc/initramfs-tools/scripts/init-premount/redacted \
+            tests/vmfs-samples.sh

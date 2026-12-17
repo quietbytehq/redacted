@@ -1,4 +1,4 @@
-# Python libraries bundled into the image (pure Python, pinned by SHA-256).
+# Python libraries bundled into the image, pinned by SHA-256.
 # Debian trixie's own rich is older than Textual 8 needs, so these are vendored
 # into /usr/lib/redacted/vendor and never mixed with Debian's packages.
 # Regenerate with: pip download textual==X --only-binary=:all: --python-version 3.13 and hash each wheel.
@@ -20,3 +20,12 @@ textual==8.2.8 \
     --hash=sha256:267375fd402dc8d981457212efa71f0e3365fd17bba144ba9bb3ed7563cb374a
 typing-extensions==4.16.0 \
     --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8
+# VMFS 5/6 reader (Fox-IT Dissect). dissect.vmfs is AGPL-3.0-or-later and is
+# bundled unmodified as a separate component; see docs/THIRD-PARTY.md.
+# dissect.util ships an optional native speed-up (abi3, manylinux_2_28, x86_64).
+dissect.cstruct==4.7 \
+    --hash=sha256:0427621ce67baa3106df2dc63a320d0a7f5c2da88ba3faf2ef5886a1a6b458fd
+dissect.util==3.24 \
+    --hash=sha256:edca81239873a3bd6b5f0a702fc0fde453e9b3c2cce37f2c166cdd5e235ccd20
+dissect.vmfs==3.13 \
+    --hash=sha256:58302c41449e559e50f7498361b5ffcdde5134f5b26e4da89cf5a315a81e4fe3

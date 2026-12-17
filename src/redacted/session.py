@@ -14,13 +14,16 @@ import os
 import platform
 import subprocess
 import tempfile
+import time
 from dataclasses import dataclass, field
-from datetime import datetime
+from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
 from . import __version__
 from . import collect as C
+from . import datastore as V
 from . import imaging
 from . import live as L
 from .custody import CustodyLog, verify
@@ -33,7 +36,18 @@ from .probe import run as run_cmd
 from .writeguard import BlockOps, GuardBreach, lock, verify_all
 
 Emit = Callable[[str, str], None]
-CASE_ROOT = Path("/run/redacted/cases")    # RAM; the evidence drive arrives in v0.2
+CASE_ROOT = Path("/run/redacted/cases")
+VMFS_TYPES = ("VMFS_volume_member", "vmfs")
+SWEEP_LIMIT = 8 << 30    # RAM; the evidence drive arrives in v0.2
+
+
+def _duration(seconds: float) -> str:
+    seconds = int(seconds)
+    if seconds < 90:
+        return f"{seconds}s"
+    if seconds < 5400:
+        return f"{seconds // 60} min"
+    return f"{seconds // 3600} h {seconds % 3600 // 60:02d} min"
 
 
 def default_case_number(now: datetime | None = None) -> str:
@@ -52,6 +66,12 @@ class Backend:
     mount_base: Path = Path("/run/redacted/subject")
     demo: bool = False
 
+    def open_datastore(self, device: str) -> V.Datastore:
+        return V.Datastore.open(device)
+
+    def raw_sweep(self, device: str, limit: int, progress) -> V.Sweep:
+        return V.raw_sweep(device, limit, progress)
+
     def running_image(self) -> Path | None:
         return L.running_image(self.sysroot)
 
@@ -66,8 +86,9 @@ class Backend:
         return EvidenceDrive.attach(device, session.devices, session.case, session.log, self.ops)
 
     def image(self, device: str, target: Path, case: str, examiner: str, description: str,
-              progress) -> imaging.ImageResult:
-        return imaging.acquire(device, target, case, examiner, description, progress)
+              progress, verify_progress=lambda pct: None) -> imaging.ImageResult:
+        return imaging.acquire(device, target, case, examiner, description, progress,
+                               verify_progress=verify_progress)
 
 
 class Session:
@@ -85,6 +106,9 @@ class Session:
         self.breach: GuardBreach | None = None
         self.operator = operator
         self.evidence: EvidenceDrive | None = None
+        self.datastores: dict[str, V.Datastore] = {}
+        self.surveys: dict[str, V.Survey] = {}
+        self.unreadable_vmfs: list[Device] = []
 
     # --- phases ------------------------------------------------------------
 
@@ -140,19 +164,73 @@ class Session:
                 examined.append(d)
         self._find_boot_medium(examined)
         examined = [d for d in examined if d.role is Role.SUBJECT]
-        self.mounts = self.backend.mounts(examined, skipped)
+        vmfs = [d for d in examined if d.fstype in VMFS_TYPES]
+        for d in vmfs:
+            self._open_datastore(d)
+        self.mounts = self.backend.mounts([d for d in examined if d.path not in self.datastores], skipped)
         for dev, target in self.mounts.items():
             self.log.append("mounted_read_only", f"{dev} -> {target}")
             self.emit("ok", f"{dev:<14} mounted read-only")
+        self.unreadable_vmfs = [d for d in vmfs if d.path not in self.datastores and d.path not in self.mounts]
+        for d in self.unreadable_vmfs:
+            self.log.append("datastore_unreadable", f"{d.path}: no reader could open it; Collect scans it raw")
+            self.emit("warn", f"{d.path:<14} datastore unreadable: Collect will scan it raw for names and notes")
 
         self.emit("step", "FINGERPRINTING OPERATING SYSTEM")
         probe_all(self.dossier, self.devices, self.mounts, self.backend.probe_runner, self.backend.sysroot)
+        for dev, ds in self.datastores.items():
+            self._survey(dev, ds)
 
         out = self.case_dir / "dossier.json"
         out.write_text(json.dumps(self.dossier.to_dict(), indent=2))
         self.log.record_artifact("dossier_written", out, "dossier.json sha256 recorded")
         self.emit("done", self.dossier.summary())
         return self.dossier
+
+    def _open_datastore(self, d: Device) -> None:
+        if self.backend.demo:
+            return                       # demo datastores are folders of demo data
+        self.emit("ok", f"{d.path:<14} opening VMFS datastore read-only")
+        try:
+            ds = self.backend.open_datastore(d.path)
+        except V.DatastoreError as exc:
+            self.log.append("datastore_reader_failed", f"{d.path}: {exc}")
+            self.emit("warn", f"{d.path:<14} VMFS reader could not open it ({exc}); trying vmfs-tools")
+            return
+        self.datastores[d.path] = ds
+        label = f" '{ds.label}'" if ds.label else ""
+        self.log.append("datastore_opened", f"{d.path}: {ds.version}{label}, opened O_RDONLY with dissect.vmfs")
+        self.emit("ok", f"{d.path:<14} {ds.version} datastore{label} opened read-only")
+
+    def _survey(self, dev: str, ds: V.Datastore) -> None:
+        self.emit("ok", f"{dev:<14} listing the datastore and checking every VM disk")
+        s = V.survey(ds, progress=lambda n: self.emit("ok", f"{dev:<14} ... {n:,} entries listed"))
+        self.surveys[dev] = s
+        files = sum(1 for e in s.entries if not e.is_dir)
+        self.log.append("datastore_surveyed", f"{dev}: {files} files, {len(s.vms)} VM configs, "
+                                              f"{len(s.disks)} disks sampled" + (" (entry limit hit)" if s.truncated else ""))
+        self.dossier.add("disk", "datastore_contents", f"{dev} {s.version}{' ' + repr(s.label) if s.label else ''}: "
+                         f"{files} files, {len(s.vms)} VM configs", Confidence.HIGH, "dissect.vmfs")
+        for vmx, name in sorted(s.vms.items()):
+            self.dossier.add("vm", "virtual_machine", name, Confidence.HIGH, f"{dev}:{vmx}")
+        hit = 0
+        for dk in s.disks:
+            state = "LOOKS ENCRYPTED" if dk.looks_encrypted else "looks normal"
+            self.dossier.add("vm", "virtual_disk", f"{dev}:{dk.path} [{dk.kind}] {dk.size / 2**30:,.1f} GiB, "
+                             f"entropy {dk.entropy}: {state}", Confidence.MEDIUM if dk.looks_encrypted else Confidence.HIGH,
+                             "64 KiB samples at start, 1 MiB and middle")
+            if dk.looks_encrypted:
+                hit += 1
+                self.dossier.add("encryption", "suspected_ransomware", f"{dev}:{dk.path}: data looks random "
+                                 f"(entropy {dk.entropy}, no zero bytes)", Confidence.MEDIUM, "disk samples")
+        for r in s.renamed:
+            self.dossier.add("encryption", "suspected_ransomware", f"{dev}:{r}: extension added after a VM file type",
+                             Confidence.MEDIUM, "file name")
+        summary = f"{len(s.vms)} VM(s), {len(s.disks)} disk(s) checked"
+        if hit or s.renamed:
+            self.emit("warn", f"{dev:<14} {summary}: {hit} LOOK ENCRYPTED, {len(s.renamed)} renamed file(s)")
+        else:
+            self.emit("ok", f"{dev:<14} {summary}: none look encrypted")
 
     def _find_boot_medium(self, devices: list[Device]) -> None:
         """Mark the Redacted stick LIVE when its image matches the one running.
@@ -274,12 +352,105 @@ class Session:
                 self.dossier.add("note", "busiest_hour", f"{dev}: {top[0][1]} files modified in {top[0][0]} UTC",
                                  Confidence.MEDIUM, "file modification times")
 
+        for dev, ds in self.datastores.items():
+            self._collect_datastore(dev, ds, counts, per_fs)
+        for d in self.unreadable_vmfs:
+            self._sweep(d)
+
         self.evidence.write_text("timeline.csv", C.timeline_csv(per_fs), self.log, "timeline_written")
         self.evidence.write_text("dossier.json", json.dumps(self.dossier.to_dict(), indent=2), self.log,
                                  "dossier_saved")
         self.emit("done", f"COLLECTION COMPLETE: {counts['files']} files ({counts['bytes'] / 2**20:,.1f} MiB), "
                           f"{counts['notes']} ransom note(s), {counts['skipped']} skipped")
         return counts
+
+    def _collect_datastore(self, dev: str, ds: V.Datastore, counts: dict[str, int],
+                           per_fs: dict[str, C.Triage]) -> None:
+        assert self.evidence
+        tag = C.safe_tag(dev)
+        s = self.surveys.get(dev) or V.survey(ds)
+        self.evidence.write_text(f"datastore-{tag}.csv", V.inventory_csv(dev, s), self.log,
+                                 "datastore_inventory_written")
+        items = [e for e in s.entries if V.wanted(e)]
+        self.emit("ok", f"{dev:<14} copying {len(items)} VM configuration and log file(s)")
+        copied = 0
+        for e in items:
+            times = (int(e.mtime * 1e9),) * 2 if e.mtime else None
+            try:
+                r = self.evidence.copy_stream(lambda p=e.path: ds.open_file(p), f"{tag}{e.path}", self.log,
+                                              f"{dev}:{e.path.lstrip('/')}", times)
+                counts["files"] += 1
+                counts["bytes"] += r.size
+                copied += 1
+            except (OSError, EvidenceError, V.DatastoreError, Exception) as exc:   # one bad file never stops the rest
+                counts["skipped"] += 1
+                self.log.append("collect_failed", f"{dev}:{e.path}: {exc}")
+        self.emit("ok", f"{dev:<14} {copied} file(s) collected from the datastore")
+
+        t = C.Triage()
+        notes = []
+        for e in s.entries:
+            if e.is_dir:
+                continue
+            t.files += 1
+            if e.mtime:
+                t.hours[datetime.fromtimestamp(e.mtime, timezone.utc).strftime("%Y-%m-%d %H:00")] += 1
+            name = e.path.rsplit("/", 1)[-1]
+            if 0 < e.size <= C.RANSOM_NOTE_MAX and C.note_name_candidate(name):
+                try:
+                    text = C._decode(ds.open_file(e.path).read(C.NOTE_READ))
+                except Exception:
+                    continue
+                if C.note_text_matches(text):
+                    notes.append(e)
+        per_fs[dev] = t
+        for e in notes[:200]:
+            try:
+                self.evidence.copy_stream(lambda p=e.path: ds.open_file(p), f"{tag}/ransom-notes{e.path}", self.log,
+                                          f"{dev}:{e.path.lstrip('/')}")
+                counts["notes"] += 1
+            except Exception:
+                pass
+        if notes:
+            names = ", ".join(f"{n} x{c}" for n, c in Counter(x.path.rsplit("/", 1)[-1] for x in notes).most_common(3))
+            self.dossier.add("encryption", "ransom_note", f"{len(notes)} ransom note(s) on {dev}: {names}",
+                             Confidence.HIGH, "file name and ransom wording in the text")
+            self.emit("warn", f"{dev:<14} {len(notes)} RANSOM NOTE(S) FOUND: {names}")
+        top = C.busiest(t.hours, 1)
+        if top:
+            self.dossier.add("note", "busiest_hour", f"{dev}: {top[0][1]} files modified in {top[0][0]} UTC",
+                             Confidence.MEDIUM, "datastore modification times")
+
+    def _sweep(self, d: Device) -> None:
+        assert self.evidence
+        limit = min(d.size or SWEEP_LIMIT, SWEEP_LIMIT)
+        self.emit("ok", f"{d.path:<14} raw scan of the first {limit / 2**30:,.0f} GiB for VM file names "
+                        "and ransom notes")
+        self.log.append("raw_sweep_started", f"{d.path}: first {limit} bytes, read-only")
+        sw = self.backend.raw_sweep(d.path, limit, lambda done, total: self.emit(
+            "ok", f"{d.path:<14} ... raw scan {done * 100 // max(total, 1)}% ({done / 2**30:,.1f} GiB)"))
+        renamed = sorted(n for n in sw.names if V.has_unknown_suffix(n))
+        lines = [f"Raw scan of {d.path}, first {sw.scanned:,} bytes (filesystem could not be opened).",
+                 "Names are text found in raw blocks: deleted and old entries can appear too.", "",
+                 f"VM-related file names ({len(sw.names)}):"]
+        lines += [f"  {c:>6}  {n}" for n, c in sw.names.most_common(500)]
+        lines += ["", f"Names with an extension added after a VM file type ({len(renamed)}):"]
+        lines += [f"  {n}" for n in renamed[:200]]
+        lines += ["", f"Ransom-note text fragments ({len(sw.notes)}):"]
+        for n in sw.notes:
+            lines += ["  ---", *("  " + x for x in n.splitlines()[:40])]
+        tag = C.safe_tag(d.path)
+        self.evidence.write_text(f"raw-scan-{tag}.txt", "\n".join(lines) + "\n", self.log, "raw_sweep_written")
+        self.dossier.add("note", "raw_scan", f"{d.path}: {len(sw.names)} VM file names found in the first "
+                         f"{sw.scanned / 2**30:,.1f} GiB (see raw-scan-{tag}.txt)", Confidence.LOW, "raw blocks")
+        for n in renamed[:20]:
+            self.dossier.add("encryption", "suspected_ransomware", f"{d.path}: name {n!r} in raw blocks",
+                             Confidence.LOW, "raw blocks")
+        if sw.notes:
+            self.dossier.add("encryption", "ransom_note", f"{len(sw.notes)} ransom-note text fragment(s) in raw blocks "
+                             f"of {d.path}", Confidence.MEDIUM, "raw blocks")
+        msg = f"raw scan done: {len(sw.names)} VM file name(s), {len(renamed)} renamed, {len(sw.notes)} note fragment(s)"
+        self.emit("warn" if renamed or sw.notes else "ok", f"{d.path:<14} {msg}")
 
     def image(self, device: Device, allow_small_drive: bool = False) -> imaging.ImageResult:
         """Full E01 image of one subject disk onto the evidence drive."""
@@ -296,15 +467,22 @@ class Session:
         self.emit("step", f"IMAGING {device.path} ({device.size / 2**30:,.1f} GiB)")
         self.log.append("image_started", f"{device.path} {device.model} serial {device.serial or 'n/a'} "
                                          f"-> images/{name}/{name}.E01")
-        last = [-10]
+        def reporter(phase: str):
+            start = time.monotonic()
+            state = {"pct": -1, "t": start}
 
-        def progress(pct: int) -> None:
-            if pct >= last[0] + 5 or pct == 100:
-                last[0] = pct
-                self.emit("ok", f"{device.path:<14} imaging {pct}%")
+            def report(pct: int) -> None:
+                now = time.monotonic()
+                if pct == 100 or pct >= state["pct"] + 1 and now - state["t"] >= 20 or pct >= state["pct"] + 5:
+                    state.update(pct=pct, t=now)
+                    elapsed = now - start
+                    eta = f", about {_duration(elapsed * (100 - pct) / pct)} left" if 0 < pct < 100 else ""
+                    self.emit("ok", f"{device.path:<14} {phase} {pct}% ({_duration(elapsed)} so far{eta})")
+            return report
 
         r = self.backend.image(device.path, target, self.case, self.operator,
-                               f"{device.model or 'disk'} serial {device.serial or 'n/a'}", progress)
+                               f"{device.model or 'disk'} serial {device.serial or 'n/a'}", reporter("imaging"),
+                               reporter("verifying"))
         if r.verified:
             self.log.append("image_verified", f"{device.path}: {r.detail}",
                             artifact=f"images/{name}/{name}.E01", artifact_sha256=r.sha256)
@@ -319,6 +497,8 @@ class Session:
         evidence drive is unmounted (the log lives on it by then)."""
         if self.mounts and not self.backend.demo:
             self.backend.unmount(self.mounts)
+        for ds in self.datastores.values():
+            ds.close()
         self.log.append("session_end", "operator closed the session")
         if self.evidence and not self.backend.demo:
             self.log.append("evidence_detached", f"{self.evidence.device.path} synced and unmounted")
@@ -427,6 +607,14 @@ def demo_backend(breach: bool = False) -> Backend:
                     on_skip(d, "not included in the demo data")
             return dict(mounts)
 
+        def raw_sweep(self, device, limit, progress):
+            from collections import Counter as _C
+            progress(limit // 2, limit)
+            progress(limit, limit)
+            return V.Sweep(scanned=limit, names=_C({"Backup01.vmx": 3, "Backup01-flat.vmdk": 2,
+                                                    "Backup01-flat.vmdk.akira": 1}),
+                           notes=["All your files have been encrypted. Contact us at demo.onion (DEMO DATA)"])
+
         def attach_evidence(self, device, session):
             # demo: a folder stands in for the drive; nothing is unlocked or mounted
             classify(session.devices, evidence=[device.path], live=live_paths(session.devices))
@@ -437,7 +625,7 @@ def demo_backend(breach: bool = False) -> Backend:
             session.log.append("evidence_mounted", f"{device.path} -> {root} (DEMO DATA)")
             return drive
 
-        def image(self, device, target, case, examiner, description, progress):
+        def image(self, device, target, case, examiner, description, progress, verify_progress=lambda p: None):
             target.parent.mkdir(parents=True, exist_ok=True)
             Path(f"{target}.E01").write_bytes(b"EVF demo image")
             for pct in (0, 25, 50, 75, 100):

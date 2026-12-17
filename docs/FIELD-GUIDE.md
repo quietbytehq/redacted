@@ -46,15 +46,33 @@ collection takes minutes, a full disk image about 1 hour per 300–500 GiB over 
   manifest.csv     every collected file with its SHA-256
   timeline.csv     files modified per hour, per filesystem (spikes = mass encryption)
   artifacts/       collected files, by source device, original folder layout
+  datastore-*.csv  every file on each VMFS datastore: path, size, modified time
+  raw-scan-*.txt   only if a datastore could not be opened: VM file names and
+                   ransom-note text found in its raw blocks
   images/          E01 disk images (+ .acquire.log, .verify.log)
 ```
 
+## VMware ESXi servers (v0.2)
+
+- **Check the version** in the top line of the screen (for example `v0.2.0`). If it shows an older
+  version, the boot stick was not re-written.
+- **Datastores (VMFS 5 and 6)** are read directly from the locked disk with Fox-IT's VMFS reader;
+  nothing is mounted. The case file lists every virtual machine, and every VM disk is sampled:
+  `LOOKS ENCRYPTED` means its data looks random (what ransomware leaves behind).
+- **Collect** copies each VM's `.vmx`, `vmware.log` files, snapshot and disk descriptor files
+  (never the disk data), plus a full file list of each datastore.
+- **If a datastore cannot be opened**, Collect scans its first 8 GiB raw for VM file names and
+  ransom-note text (about a minute) and says so in orange. Then image the disk.
+- **A full image of a 1.6 TiB RAID volume** needs an evidence drive of 2 TB or more (4 TB is
+  comfortable) and takes several hours, then the same again to verify. The screen shows the
+  percentage and the time left; `WORKING … elapsed` keeps counting so you can see it is alive.
+
 Open E01 images with Autopsy, FTK Imager, X-Ways or `ewfmount`. Verify again any time with `ewfverify`.
 
-## Known limits (v0.1.1)
+## Known limits (v0.2)
 
 - **ESXi 7 and 8** keep their logs on an OSDATA (VMFS-L) partition that Redacted cannot read directly. Image that disk: the logs are inside the image for lab analysis.
-- VMFS datastores are read with vmfs-tools; if a datastore will not mount, image the disk.
+- A damaged datastore gets a raw scan only; image the disk for full analysis.
 - Encrypted volumes (LUKS, BitLocker) are reported, not opened.
 - No network access yet (v0.2): everything happens on the server's own screen or iDRAC console.
 - First real-hardware use: if anything looks wrong, stop and take a second copy with another tool.

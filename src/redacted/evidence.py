@@ -19,7 +19,7 @@ import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Callable
+from typing import BinaryIO, Callable
 
 from .custody import CustodyLog, sha256_file
 from .devices import Device, Role, classify
@@ -105,27 +105,45 @@ class EvidenceDrive:
 
     def copy(self, src: Path, rel_dest: str, log: CustodyLog, source_label: str) -> CopyResult:
         """Copy one file from a (read-only) subject mount, hashing on the way, then verify."""
+        try:
+            st = os.stat(src)
+            times = (st.st_atime_ns, st.st_mtime_ns)
+        except OSError:
+            times = None
+        return self.copy_stream(lambda: open(src, "rb"), rel_dest, log, source_label, times)
+
+    def copy_stream(self, opener: Callable[[], BinaryIO], rel_dest: str, log: CustodyLog, source_label: str,
+                    times_ns: tuple[int, int] | None = None, limit: int | None = None) -> CopyResult:
+        """Copy from any read-only stream (a datastore file, for one), hashing on the way, then verify."""
         dest = self.case_dir / "artifacts" / rel_dest
         dest.parent.mkdir(parents=True, exist_ok=True)
         h = hashlib.sha256()
         size = 0
-        with open(src, "rb") as fin, open(dest, "wb") as fout:
-            while block := fin.read(CHUNK):
-                h.update(block)
-                fout.write(block)
-                size += len(block)
-            fout.flush()
-            os.fsync(fout.fileno())
+        fin = opener()
+        try:
+            with open(dest, "wb") as fout:
+                while block := fin.read(CHUNK if limit is None else min(CHUNK, limit - size)):
+                    h.update(block)
+                    fout.write(block)
+                    size += len(block)
+                    if limit is not None and size >= limit:
+                        break
+                fout.flush()
+                os.fsync(fout.fileno())
+        finally:
+            close = getattr(fin, "close", None)
+            if close:
+                close()
         digest = h.hexdigest()
         if sha256_file(dest) != digest:
             log.append("copy_verify_failed", f"{source_label} -> {rel_dest}", artifact=str(dest),
                        artifact_sha256=None)
             raise EvidenceError(f"copy of {source_label} does not match its source hash")
-        try:
-            st = os.stat(src)
-            os.utime(dest, ns=(st.st_atime_ns, st.st_mtime_ns))   # keep original times on the copy
-        except OSError:
-            pass
+        if times_ns:
+            try:
+                os.utime(dest, ns=times_ns)      # keep original times on the copy
+            except OSError:
+                pass
         self._manifest_row(source_label, rel_dest, size, digest)
         log.append("collected", source_label, artifact=f"artifacts/{rel_dest}", artifact_sha256=digest)
         return CopyResult(source_label, rel_dest, size, digest)
