@@ -14,7 +14,7 @@ dependencies = ["textual>=8.2"]
 
 [project.optional-dependencies]
 tui = ["textual>=8.2"]
-test = ["pytest>=8"]
+test = ["pytest>=9.2.0"]
 
 [project.scripts]
 redacted = "redacted.cli:main"
