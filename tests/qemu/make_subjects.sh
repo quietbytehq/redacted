@@ -91,6 +91,10 @@ if [ -n "${VMFS_SAMPLES:-}" ] && [ -f "$VMFS_SAMPLES/vmfs5.bin" ]; then
     printf '\000DC01-flat.vmdk.akira\000DC01.vmx\000' | dd of=vmfs-damaged.img bs=1M seek=600 conv=notrunc status=none
     printf '\000Hi friends! All your files have been encrypted. To get the decryptor contact us at akiral2iz6a7qgd3ayp.onion with your personal ID.\000' \
         | dd of=vmfs-damaged.img bs=1M seek=900 conv=notrunc status=none
+    # QEMU with cache=none needs image sizes in whole 4 KiB blocks
+    for img in esxi6-server.img vmfs-damaged.img; do
+        truncate -s %4M "$img"
+    done
 else
     echo "VMFS_SAMPLES not set: skipping the ESXi server and damaged-datastore disks"
 fi
